@@ -6,6 +6,7 @@ from pydantic import (
     model_validator,
     ConfigDict,
 )
+from typing import Any
 from datetime import datetime, timezone, timedelta
 from typing import Self, Literal
 import math #for ceil
@@ -101,6 +102,11 @@ class ScheduleResponse(BaseModel):
     charge_delivered_kwh: float
     fully_charged: bool
 
+class ErrorMessage(BaseModel):
+    detail: str = Field(description="What went wrong.")
 
-
-
+class ValidationErrorMessage(BaseModel):
+    detail: str | list[dict[str, Any]] = Field(
+        description="A list of field errors for invalid parameters, "
+                    "or a message for a problem with the deadline."
+    )
