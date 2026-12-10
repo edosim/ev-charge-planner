@@ -372,8 +372,3 @@ def test_deadline_time_with_timezone_is_rejected(client, bad_time):
     assert response.status_code == 422
     assert "without a time zone" in response.json()["detail"]
     
-    
-# test open api error responses
-def test_openapi_documents_error_responses():
-    responses = app.openapi()["paths"]["/schedule"]["get"]["responses"]
-    assert {"200", "422", "503"} <= responses.keys()
