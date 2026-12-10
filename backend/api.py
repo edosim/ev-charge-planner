@@ -16,13 +16,18 @@ from collections.abc import AsyncGenerator
 
 from schemas import Slot, ChargeRequest, ScheduleResponse
 from planner import emissions_kg, fetch_forecast, plan_charge
-
+from openapi_docs import SCHEDULE_RESPONSES
 import os
 from pathlib import Path
 
 from fastapi.staticfiles import StaticFiles
 
-
+TITLE_API = "EV Charge Planner"
+DESCRIPTION_API = (
+    "Plans when to charge an EV in Great Britain so it uses the lowest-carbon electricity, "
+    "using NESO's 48-hour Carbon Intensity forecast."
+)
+VERSION_API = "1.0.0"
 
 
 @asynccontextmanager
@@ -33,7 +38,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # client closed automatically when the server stops
 
 
-app = FastAPI(title="EV Charge Planner", lifespan=lifespan)
+app = FastAPI(title=TITLE_API,
+              description=DESCRIPTION_API,
+              version=VERSION_API,
+              lifespan=lifespan)
 
 def get_client(request: Request) -> httpx.AsyncClient:
     client: httpx.AsyncClient = request.app.state.client
@@ -73,16 +81,52 @@ def uk_deadline(date_deadline: date, time_deadline: time) -> datetime:
     return deadline
 
 # the endpoint
-@app.get("/schedule", response_model=ScheduleResponse)
+@app.get("/schedule", 
+         response_model=ScheduleResponse,
+         summary="Plan a low-carbon charging schedule before a deadline",
+         responses=SCHEDULE_RESPONSES
+         )
 async def schedule(
-    charge_needed_kwh: float = Query(gt=MIN_CHARGE_KWH, le=MAX_CHARGE_KWH, description="Energy needed for car in kWh"),
+    charge_needed_kwh: float = Query(gt=MIN_CHARGE_KWH, le=MAX_CHARGE_KWH, description=f"Energy needed for car in kWh. Must be more than {MIN_CHARGE_KWH} (so every plan has at least one half-hour) and at most {MAX_CHARGE_KWH}."),
     deadline_date: date = Query(description="Date when the car should finish charging, UK time, e.g. 2026-10-25"),
     deadline_time: time = Query(description="Time when the car should finish charging, UK time, e.g. 07:00"),
-    charge_rate_kw: float = Query(DEFAULT_CHARGE_RATE_KW, gt=MIN_CHARGE_RATE_KW, le=MAX_CHARGE_RATE_KW, description="Charge power in kW"),
-    mode: Literal["discrete","continuous"] = "discrete",
+    charge_rate_kw: float = Query(DEFAULT_CHARGE_RATE_KW, gt=MIN_CHARGE_RATE_KW, le=MAX_CHARGE_RATE_KW, description=f"Charge power in kW. Must be more than {MIN_CHARGE_RATE_KW} and at most {MAX_CHARGE_RATE_KW}."),
+    mode: Literal["discrete","continuous"] = Query("discrete", description="discrete: greenest individual half-hours, may be split up; continuous: greenest unbroken block"),
     client: httpx.AsyncClient = Depends(get_client),
     now: datetime = Depends(get_now),
 ) -> ScheduleResponse:
+    """
+    Choose the half-hours to charge in so the EV is charged by the deadline
+    with the least CO₂, and show how much that saves compared with charging now.
+
+    **How it works**
+
+    - Fetches NESO's national 48-hour carbon intensity forecast for Great Britain,
+      in half-hour slots.
+    - Skips the half-hour in progress, so charging starts at the next half-hour at the earliest.
+    - Charges at a constant `charge_rate_kw`, only in half-hours that end by the deadline:
+        - `discrete`: the greenest half-hours, which may be spread out.
+        - `continuous`: the greenest unbroken block.
+    - The last half-hour may be only partly used.
+
+    **Deadline**
+
+    - `deadline_date` and `deadline_time` are UK time (GMT or BST).
+    - When the clocks go back and a time happens twice, the first one is used.
+    - The earliest deadline is the end of the next half-hour; the latest is the end
+      of the forecast, up to 48 hours ahead. Anything else returns a 422.
+
+    **Not enough time**
+
+    If too few half-hours fit before the deadline, the plan charges in all of them,
+    `fully_charged` is `false` and `charge_delivered_kwh` shows how much the car gets.
+    `saved_kg` is then 0, because the plan is the same as charging now.
+
+    **Savings**
+
+    `charge_now_kg` is the CO₂ from plugging in now and charging without a break.
+    `saved_kg` is that minus `emissions_kg`, the CO₂ from the plan.
+    """
 
     try:
         deadline = uk_deadline(deadline_date, deadline_time)
