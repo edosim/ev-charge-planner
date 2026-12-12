@@ -36,7 +36,7 @@ def checksum(path: Path) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -45,7 +45,7 @@ def main() -> int:
         "--dry-run", action="store_true",
         help="list pending migrations without applying them",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     url = os.environ.get("DATABASE_URL")
     if not url:
@@ -116,4 +116,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-    
