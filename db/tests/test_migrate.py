@@ -124,10 +124,9 @@ def test_missing_database_url_exits_with_2(
 
 def test_applies_real_migrations_once(db_url: str, capsys: pytest.CaptureFixture[str]):
     assert migrate.main([]) == 0
-    assert query(db_url, "SELECT version FROM schema_migrations ORDER BY version") == [
-        ("001_init",),
-        ("002_grants",),
-    ]
+    expected = [(f.stem,) for f in sorted(REAL_MIGRATIONS.glob("*.sql"))]
+    assert query(db_url, "SELECT version FROM schema_migrations ORDER BY version") == expected
+    
     capsys.readouterr()  # throw away the first run's output
 
     assert migrate.main([]) == 0
@@ -188,10 +187,10 @@ def test_tables_from_later_migrations_are_readable_by_analyst(
     assert query(db_url, "SELECT has_table_privilege('analyst', 'later', 'SELECT')") == [(True,)]
 
 
-# ---- permissions from 002_grants.sql ----
-
+# ---- permissions from 002_grants.sql and 003_forecast_raw.sql ----
 PRIVILEGES = [
     # role,             table,               privilege, allowed
+    # from 002_grants.sql
     ("collector",       "forecast_snapshot", "INSERT",  True),
     ("collector",       "forecast_value",    "INSERT",  True),
     ("collector",       "settled_slot",      "INSERT",  True),
@@ -203,6 +202,12 @@ PRIVILEGES = [
     ("analyst",         "forecast_value",    "INSERT",  False),
     ("analysis_runner", "settled_slot",      "SELECT",  True),
     ("analysis_runner", "settled_slot",      "INSERT",  False),
+    # from 003_forecast_raw.sql
+    ("collector",       "forecast_raw",      "INSERT",  True),
+    ("collector",       "forecast_raw",      "SELECT",  True),
+    ("collector",       "forecast_raw",      "DELETE",  False),
+    ("analyst",         "forecast_raw",      "SELECT",  True),
+    ("analyst",         "forecast_raw",      "INSERT",  False),
 ]
 
 
@@ -212,3 +217,62 @@ def test_role_privileges(db_url: str, role: str, table: str, privilege: str, all
     assert query(
         db_url, "SELECT has_table_privilege(%s, %s, %s)", (role, table, privilege)
     ) == [(allowed,)]
+
+# ---- forecast_raw (003) ----
+
+def test_snapshot_without_slots_keeps_its_raw_body(db_url):
+    assert migrate.main([]) == 0
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "INSERT INTO forecast_snapshot (fetched_at, runner, slot_count, first_slot)"
+            " VALUES ('2026-12-14 10:07Z', 'test', 0, NULL)"
+        )
+        conn.execute(
+            "INSERT INTO forecast_raw (snapshot_id, body)"
+            " SELECT snapshot_id, %s::jsonb FROM forecast_snapshot",
+            ('{"data": [{"from": "2026-12-14T10:00Z"}]}',),
+        )
+        first_from = conn.execute(
+            "SELECT body -> 'data' -> 0 ->> 'from' FROM forecast_raw"
+        ).fetchone()
+    assert first_from == ("2026-12-14T10:00Z",)
+
+
+@pytest.mark.parametrize(("slot_count", "first_slot"),
+                         [(0, "2026-12-14 10:00Z"),
+                          (96, None)])
+def test_first_slot_must_match_slot_count(db_url, slot_count, first_slot):
+    assert migrate.main([]) == 0
+    with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(db_url) as conn:
+        conn.execute(
+            "INSERT INTO forecast_snapshot (fetched_at, runner, slot_count, first_slot)"
+            " VALUES ('2026-12-14 10:07Z', 'test', %s, %s)",
+            (slot_count, first_slot),
+        )
+
+
+def test_raw_body_is_deleted_with_its_snapshot(db_url):
+    assert migrate.main([]) == 0
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "INSERT INTO forecast_snapshot (fetched_at, runner, slot_count, first_slot)"
+            " VALUES ('2026-12-14 10:07Z', 'test', 0, NULL)"
+        )
+        conn.execute("INSERT INTO forecast_raw SELECT snapshot_id, '{}' FROM forecast_snapshot")
+        conn.execute("DELETE FROM forecast_snapshot")
+        remaining = conn.execute("SELECT count(*) FROM forecast_raw").fetchone()
+    assert remaining == (0,)
+
+
+def test_003_applies_to_a_database_that_already_has_snapshots(db_url, migrations_dir):
+    for name in ("001_init.sql", "002_grants.sql"):
+        shutil.copy(REAL_MIGRATIONS / name, migrations_dir)
+    assert migrate.main([]) == 0
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "INSERT INTO forecast_snapshot (fetched_at, runner, slot_count, first_slot)"
+            " VALUES ('2026-12-14 10:07Z', 'test', 96, '2026-12-14 10:00Z')"
+        )
+
+    shutil.copy(REAL_MIGRATIONS / "003_forecast_raw.sql", migrations_dir)
+    assert migrate.main([]) == 0
