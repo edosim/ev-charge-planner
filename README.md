@@ -19,7 +19,19 @@ EV Charge Planner is a live app for planning carbon-aware charging times for ele
 
 ## Results
 
-In September 2026, EV Charge Planner would have reduced emissions by about a quarter. Check out the analysis, including its limitations [here](analysis/README.md).
+Between 01/10/2025 and 01/10/2026, EV Charge Planner would have reduced emissions by about 22%. Check out the analysis, including its limitations [here](analysis/README.md).
+
+The current analysis plans with the final version of each forecast, because the Carbon Intensity API doesn't keep older ones, so the saving is likely overstated. To measure it with the forecast as it stood at plug-in time, a [forecast collector](collector/README.md) has been saving every forecast version since 15 December 2026.
+
+## Forecast collection
+
+A scheduled data pipeline stores the Carbon Intensity API's national forecast in PostgreSQL every 30 minutes, together with the actual values once they are published.
+
+- **Collection:** `collector/collect.py` stores each 48-hour forecast as a snapshot (every 30 minutes), settles actual values and revised final forecasts (daily), and runs a health check (daily) that fails if the data falls behind.
+- **Scheduling:** GitHub Actions workflows, started on time by cron-job.org through GitHub's API.
+- **Database:** PostgreSQL 18 on Neon, with hand-written SQL migrations and least-privilege roles (see [db/README.md](db/README.md)).
+
+Details are in [collector/README.md](collector/README.md).
 
 ## How it works
 
@@ -35,8 +47,9 @@ In September 2026, EV Charge Planner would have reduced emissions by about a qua
 | --------  | --------------------------------------                     |
 | Backend   | Python 3.11, FastAPI, httpx, Pydantic                     |
 | Frontend  | React, Vite, TypeScript, Recharts                         |
-| Testing   | pytest, mypy, Vitest, ESLint                                    |
-| Delivery  | Docker, GitHub Actions, Google Cloud Run    |
+| Data      | PostgreSQL 18 (Neon), SQL, psycopg 3                      |
+| Testing   | pytest, mypy, Vitest, ESLint, Postgres service containers |
+| Delivery  | Docker, GitHub Actions, Google Cloud Run, cron-job.org    |
 
 ## Design decisions
 
@@ -46,6 +59,7 @@ In September 2026, EV Charge Planner would have reduced emissions by about a qua
 - **Time:** deadlines are entered in UK time and handled in UTC, with clock changes handled explicitly.
 - **Testability:** the HTTP client and the current time are injected, so tests run against a fake API with a fixed clock.
 - **Deployment:** one container serves both the API and the page, on Cloud Run with no permissions and scaling to zero.
+- **Data collection:** the collector reuses the app's Pydantic models, keeps each raw response next to the parsed tables, and retries never store anything twice. Its decisions are listed in [collector/README.md](collector/README.md#design-decisions).
 
 The detailed description of each is in [docs/design-decisions.md](docs/design-decisions.md).
 
@@ -58,10 +72,12 @@ ev-charge-planner/
 ├── backend/        # FastAPI app (api.py), planner, schemas and pytest tests
 ├── frontend/       # React + TypeScript page and Vitest tests
 ├── analysis/       # Savings analysis and tests
+├── collector/      # Forecast collector (forecast, settle, health) and tests
+├── db/             # SQL migrations, migration runner and tests
 ├── deploy/         # Artifact Registry clean-up policy
 ├── docs/           # App screenshot and design decisions
 ├── Dockerfile      # Builds the page, then the Python app
-└── .github/        # CI workflow
+└── .github/        # CI, collection, health-check and keepalive workflows
 ```
 
 ## Running locally
@@ -114,7 +130,18 @@ npm run lint
 npm run test
 ```
 
-GitHub Actions runs these on pushes to `main` and on pull requests, and checks that the Docker image can be built.
+### Collector and database
+
+```bash
+cd collector    # or: cd db
+pip install -r requirements-dev.txt
+mypy
+pytest
+```
+
+The database tests need a local Postgres and are skipped without one (see [collector/README.md](collector/README.md#tests)).
+
+GitHub Actions runs these on pushes to `main` and on pull requests, with Postgres 18 service containers for the database tests, and checks that the Docker image can be built.
 
 ## Future features
 
@@ -124,4 +151,4 @@ GitHub Actions runs these on pushes to `main` and on pull requests, and checks t
 
 ## Forecast data
 
-Carbon intensity forecasts from the [Carbon Intensity API](https://carbonintensity.org.uk/) by the National Energy System Operator (NESO), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Charging plans and emissions data are calculated from this data.
+Carbon intensity forecasts from the [Carbon Intensity API](https://carbonintensity.org.uk/) by the National Energy System Operator (NESO), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Charging plans, emissions data and the collected forecast snapshots are derived from this data.

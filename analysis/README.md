@@ -1,7 +1,7 @@
 # Carbon savings analysis: how much CO₂ would EV Charge Planner have saved?
 
 
-Between 1/10/2025 and 1/10/2026, scheduling a 28 kWh charge at 7 kW between 19:00 and 07:00 (UK time) in both modes would have cut emissions by 22%: ~0.9 kg CO₂ per charge, or ~320 kg over the year.
+Between 01/10/2025 and 01/10/2026, scheduling a 28 kWh charge at 7 kW between 19:00 and 07:00 (UK time) in both modes would have cut emissions by 22%: ~0.9 kg CO₂ per charge, or ~320 kg over the year.
 
 ## Question
 
@@ -47,10 +47,10 @@ Surprisingly, continuous charging saved slightly more than discrete charging by 
 ## Limitations
 
 - **Average and marginal emissions:** the Carbon Intensity API reports the predicted average carbon intensity of the grid. However, a more relevant quantity would be the marginal carbon intensity which describes where extra energy to match demand would come from.
-- **Historical forecasts are final values:** the API does not keep forecast history. As each slot's forecast is updated, the earlier version is overwritten ([source](https://github.com/nmpowell/carbon-intensity-forecast-tracking)). The historical forecast is thus the latest version and likely more accurate than the one available at 19:00.
+- **Historical forecasts are final values:** the API does not keep forecast history. As each slot's forecast is updated, the earlier version is overwritten ([source](https://github.com/nmpowell/carbon-intensity-forecast-tracking)). The historical forecast is thus the latest version and likely more accurate than the one available at 19:00. The [forecast collector](../collector/README.md) now saves each version to measure this.
 - **National carbon intensity:** the study uses the national average, but local intensity varies.
 - **Forecast error:** plans use forecasts, so some savings are lost when forecasts are wrong (actual emissions were 9% and 14% higher for the continuous and discrete modes, respectively).
-- **Simplified charging:** constant power across all slots, no battery losses, same plug-in time every day. Nights with a missing forecast or actual value are skipped and listed when the script runs (September 2026 had no skipped nights).
+- **Simplified charging:** constant power across all slots, no battery losses, same plug-in time every day. Nights with a missing forecast or actual value are skipped and listed when the script runs (the tested period had no skipped nights).
 
 ## Reproduce
 
@@ -62,7 +62,7 @@ pip install -r backend/requirements.txt
 python analysis/savings_analysis.py
 ```
 
-The script imports the planner from `backend/planner.py`, so it measures the same code the app runs. It downloads the September 2026 data from the Carbon Intensity API, so it needs an internet connection. 
+The script imports the planner from `backend/planner.py`, so it measures the same code the app runs. It downloads the data from the Carbon Intensity API, so it needs an internet connection. 
 
 The analysis tests run with the backend tests: `cd backend && mypy && pytest`.
 
