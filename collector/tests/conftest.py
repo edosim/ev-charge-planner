@@ -6,7 +6,7 @@ TEST_ADMIN_DATABASE_URL is set.
 
 import os
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import psycopg
 import pytest
@@ -46,11 +46,13 @@ def roles(admin_url: str) -> None:
 
 
 @pytest.fixture
-def collector_url(admin_url: str, roles: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+def migrated_db(
+    admin_url: str, roles: None, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Callable[[str], str]]:
     """A brand-new database with the real migrations applied.
 
-    Yields a connection string for the `collector` role, so the tests also
-    prove that its permissions are enough.
+    Yields a function that gives a connection string for any role, so a test
+    can write as `collector` and read as `analyst` in the same database.
     """
     name = f"collect_test_{uuid.uuid4().hex[:8]}"
     with psycopg.connect(admin_url, autocommit=True) as admin:
@@ -63,7 +65,19 @@ def collector_url(admin_url: str, roles: None, monkeypatch: pytest.MonkeyPatch) 
     assert migrate.main([]) == 0
     monkeypatch.delenv("DATABASE_URL")
 
-    yield url_for("collector")
+    yield url_for
 
     with psycopg.connect(admin_url, autocommit=True) as admin:
         admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+@pytest.fixture
+def collector_url(migrated_db: Callable[[str], str]) -> str:
+    """Connection string for `collector`, so tests also prove its permissions are enough."""
+    return migrated_db("collector")
+
+
+@pytest.fixture
+def analyst_url(migrated_db: Callable[[str], str]) -> str:
+    """Connection string for the read-only `analyst` role (same database as collector_url)."""
+    return migrated_db("analyst")
