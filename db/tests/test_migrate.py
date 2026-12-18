@@ -276,3 +276,61 @@ def test_003_applies_to_a_database_that_already_has_snapshots(db_url, migrations
 
     shutil.copy(REAL_MIGRATIONS / "003_forecast_raw.sql", migrations_dir)
     assert migrate.main([]) == 0
+
+
+# ---- triggered_by in forecast_snapshot (004) ----
+
+@pytest.mark.parametrize("triggered_by",
+                         ["cron-job.org", "schedule", "manual"])
+def test_valid_triggered_by_values_are_accepted(db_url, triggered_by):
+    assert migrate.main([]) == 0
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "INSERT INTO forecast_snapshot (fetched_at, runner, slot_count, first_slot, triggered_by)"
+            " VALUES ('2026-12-17 17:45Z', 'test', 96, '2026-12-17 17:30Z', %s)",
+            (triggered_by,),
+        )
+        assert conn.execute(
+            "SELECT triggered_by FROM forecast_snapshot"
+        ).fetchone() == (triggered_by,)
+
+
+def test_no_triggered_by_is_accepted(db_url):
+    assert migrate.main([]) == 0
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "INSERT INTO forecast_snapshot (fetched_at, runner, slot_count, first_slot)"
+            " VALUES ('2026-12-17 17:45Z', 'test', 96, '2026-12-17 17:30Z')",
+        )
+        assert conn.execute(
+            "SELECT count (*), count(triggered_by) FROM forecast_snapshot"
+        ).fetchone() == (1, 0)
+
+
+@pytest.mark.parametrize("triggered_by",
+                         ["cron", "Manual", ""])
+def test_unknown_triggered_by_values_are_rejected(db_url, triggered_by):
+    assert migrate.main([]) == 0
+    with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(db_url) as conn:
+        conn.execute(
+            "INSERT INTO forecast_snapshot (fetched_at, runner, slot_count, first_slot, triggered_by)"
+            " VALUES ('2026-12-17 17:45Z', 'test', 96, '2026-12-17 17:30Z', %s)",
+            (triggered_by,),
+        )
+
+
+def test_older_snapshots_are_kept_and_triggered_by_is_null(db_url, migrations_dir):
+    for name in ("001_init.sql", "002_grants.sql", "003_forecast_raw.sql"):
+        shutil.copy(REAL_MIGRATIONS / name, migrations_dir)
+    assert migrate.main([]) == 0
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "INSERT INTO forecast_snapshot (fetched_at, runner, slot_count, first_slot)"
+            " VALUES ('2026-12-14 10:07Z', 'test', 96, '2026-12-14 10:00Z')"
+        )
+    shutil.copy(REAL_MIGRATIONS / "004_snapshot_trigger.sql", migrations_dir)
+    assert migrate.main([]) == 0
+    with psycopg.connect(db_url) as conn:
+        assert conn.execute(
+            "SELECT count(*), count(triggered_by) FROM forecast_snapshot"
+        ).fetchone() == (1, 0)
