@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "7,37 * * * *"
   workflow_dispatch:
+    inputs:
+      trigger:
+        description: "What triggered this run"
+        required: false
+        default: "manual"
+        type: string
 
 permissions:
   contents: read
@@ -28,3 +34,4 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.COLLECTOR_DATABASE_URL }}
           RUNNER_NAME: github-actions
+          TRIGGER: ${{ inputs.trigger || github.event_name }}

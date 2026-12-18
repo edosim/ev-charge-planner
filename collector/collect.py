@@ -7,7 +7,8 @@ Commands:
 
 Environment:
     DATABASE_URL   connection string for the `collector` role (`analyst` for `health`)
-    RUNNER_NAME    who is running this, e.g. 'github-actions' (default: 'manual')
+    RUNNER_NAME    who is running this, e.g. 'github-actions' (`forecast` only, default: 'manual')
+    TRIGGER        what event triggered this run, e.g. 'cron-job.org' (`forecast` only, default: 'manual')
 
 Usage (PowerShell):
     $env:DATABASE_URL = "<collector connection string>"
@@ -41,10 +42,13 @@ ATTEMPTS = 3  # retry count for NESO's API and Neon's database
 SETTLE_LOOKBACK = timedelta(days=7)  # catches late-published actuals and several missed runs
 
 T = TypeVar("T")
+# must match values in db/migrations/004_snapshot_trigger.sql,
+# tested by ./tests/test_collect.py::test_triggered_by_values_match_the_database_check
+TRIGGERED_BY_VALUES = ("manual", "schedule", "cron-job.org")
 
 INSERT_SNAPSHOT = """
-INSERT INTO forecast_snapshot (fetched_at, runner, slot_count, first_slot)
-VALUES (%(fetched_at)s, %(runner)s, %(slot_count)s, %(first_slot)s)
+INSERT INTO forecast_snapshot (fetched_at, runner, slot_count, first_slot, triggered_by)
+VALUES (%(fetched_at)s, %(runner)s, %(slot_count)s, %(first_slot)s, %(triggered_by)s)
 ON CONFLICT (runner, fetched_at) DO NOTHING
 RETURNING snapshot_id
 """
@@ -122,7 +126,13 @@ def fetch_settled(now: datetime, transport: httpx.BaseTransport | None = None) -
     return get_json(f"/intensity/{start:%Y-%m-%dT%H:%MZ}/{now:%Y-%m-%dT%H:%MZ}", transport)
 
 def store_snapshot(
-    conn: psycopg.Connection, fetched_at: datetime, runner: str, body: Any, slots: list[Slot]
+    conn: psycopg.Connection,
+    fetched_at: datetime,
+    body: Any,
+    slots: list[Slot],
+    *,
+    runner: str,
+    triggered_by: str,
 ) -> int | None:
     """Save one snapshot, its raw body and its slots in one transaction.
 
@@ -137,6 +147,7 @@ def store_snapshot(
                 "runner": runner,
                 "slot_count": len(slots),
                 "first_slot": slots[0].start if slots else None,
+                "triggered_by": triggered_by,
             },
         ).fetchone()
         if row is None:  # ON CONFLICT skipped the insert
@@ -150,8 +161,9 @@ def store_snapshot(
 
 def collect_forecast(
     database_url: str,
-    runner: str,
     *,
+    runner: str,
+    triggered_by: str,
     now: datetime | None = None,
     transport: httpx.BaseTransport | None = None,
     sleep: Callable[[float], None] = time.sleep,
@@ -185,7 +197,7 @@ def collect_forecast(
 
     def save() -> int | None:
         with psycopg.connect(database_url, autocommit=True, connect_timeout=15) as conn:
-            return store_snapshot(conn, fetched_at, runner, body, slots)
+            return store_snapshot(conn, fetched_at, body, slots, runner=runner, triggered_by=triggered_by)
 
     snapshot_id = with_retries(save, db_is_transient, "Database write", sleep)
     if snapshot_id is None:
@@ -381,10 +393,16 @@ def main(argv: list[str] | None = None) -> int:
     if not database_url:
         print("Set DATABASE_URL to the database connection string.", file=sys.stderr)
         return 2
-    runner = os.environ.get("RUNNER_NAME", "manual")
 
     if args.command == "forecast":
-        return collect_forecast(database_url, runner)
+        runner = os.environ.get("RUNNER_NAME", "manual")
+        triggered_by = os.environ.get("TRIGGER", "manual")
+        if triggered_by not in TRIGGERED_BY_VALUES:
+            print(f"Unknown TRIGGER value. Got {triggered_by!r},"
+                  f" expected one of {', '.join(TRIGGERED_BY_VALUES)}",
+                  file=sys.stderr)
+            return 2
+        return collect_forecast(database_url, runner=runner, triggered_by=triggered_by)
     if args.command == "settle":
         return settle(database_url)
     if args.command == "health":
