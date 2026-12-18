@@ -49,7 +49,7 @@ def test_slots_after_a_missing_forecast_are_stored(collector_url, capsys):
         runner="test",
         triggered_by="manual",
         now=NOW,
-        transport=transport
+        transport=transport,
     ) == 0
     assert f"skipped 1 slot(s) without a forecast: {SLOT_1:%Y-%m-%d %H:%M}" in capsys.readouterr().err
 
@@ -72,7 +72,7 @@ def test_unusable_response_is_kept_raw_and_the_run_fails(collector_url, capsys, 
         runner="test",
         triggered_by="manual",
         now=NOW,
-        transport=transport
+        transport=transport,
     ) == 1
     assert message in capsys.readouterr().err
     assert len(requests) == 1                     # bad data is not retried
@@ -100,9 +100,11 @@ def test_other_runner_at_same_time_is_a_separate_snapshot(collector_url):
     slots = ForecastResponse.model_validate(RESPONSE).data
 
     with psycopg.connect(collector_url, autocommit=True) as conn:
-        assert forecast.store_snapshot(conn, NOW, RESPONSE, slots, runner="github-actions", triggered_by="schedule") is not None
-        assert forecast.store_snapshot(conn, NOW, RESPONSE, slots, runner="manual", triggered_by="manual") is not None
-
+        first = forecast.store_snapshot(conn, NOW, RESPONSE, slots, runner="github-actions", triggered_by="schedule")
+        second = forecast.store_snapshot(conn, NOW, RESPONSE, slots, runner="manual", triggered_by="manual")
+    assert first is not None
+    assert second is not None
+    assert len(stored(collector_url)[0]) == 2
 
 def test_triggered_by_values_match_the_database_check(collector_url):
     with psycopg.connect(collector_url) as conn:

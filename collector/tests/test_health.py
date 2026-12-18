@@ -11,8 +11,8 @@ import pytest
 
 import forecast
 import health
-from schemas import ForecastResponse
 import settle
+from schemas import ForecastResponse
 from helpers import slot
 
 
@@ -30,6 +30,7 @@ GOOD = health.Health(
 def test_healthy_metrics_give_no_problems():
     assert health.evaluate(GOOD) == ([], [])
 
+
 @pytest.mark.parametrize(("duration", "text"), [
     (timedelta(minutes=31), "31 min"),
     (timedelta(hours=2, minutes=57, seconds=31.37), "2 h 58 min"),
@@ -38,6 +39,7 @@ def test_healthy_metrics_give_no_problems():
 ])
 def test_durations_are_printed_nicely(duration, text):
     assert health.fmt(duration) == text
+
 
 @pytest.mark.parametrize(("change", "words"), [
     ({"snapshots": 40}, "Only 40 snapshots"),
@@ -52,10 +54,12 @@ def test_each_problem_is_reported(change, words):
     problems, _ = health.evaluate(GOOD.model_copy(update=change))
     assert any(words in p for p in problems)
 
+
 def test_missing_actuals_are_only_a_warning():
     problems, warnings = health.evaluate(GOOD.model_copy(update={"missing_actuals": 3}))
     assert problems == []
     assert warnings == ["3 half-hour(s) in the last 7 days have no actual value."]
+
 
 def test_health_rejects_impossible_values():
     with pytest.raises(ValidationError):

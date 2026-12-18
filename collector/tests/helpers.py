@@ -35,4 +35,5 @@ RESPONSE = {"data": [slot(SLOT_0, 150), slot(SLOT_1, 140)]}
 
 
 def ok(body=RESPONSE):
+    """A 200 response with `body` as its json"""
     return httpx.Response(200, json=body)

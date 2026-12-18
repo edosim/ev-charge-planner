@@ -8,21 +8,11 @@ import pytest
 import collect
 import forecast
 
-
-def test_missing_database_url_exits_with_2(monkeypatch, capsys):
+@pytest.mark.parametrize("command", ["forecast", "settle", "health"])
+def test_missing_database_url_exits_with_2(monkeypatch, capsys, command):
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    assert collect.main(["forecast"]) == 2
+    assert collect.main([command]) == 2
     assert "DATABASE_URL" in capsys.readouterr().err
-
-
-def test_settle_command_needs_database_url(monkeypatch):
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    assert collect.main(["settle"]) == 2
-
-
-def test_health_command_needs_database_url(monkeypatch):
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    assert collect.main(["health"]) == 2
 
 
 @pytest.mark.parametrize("triggered_by", ["cron", "Manual", ""])

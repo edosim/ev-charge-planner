@@ -22,6 +22,7 @@ SETTLED = {"data": [slot(PAST_0, 150, 148), slot(PAST_1, 140, 145), slot(PAST_2,
 
 
 def settled_rows(url):
+    """Every version stored in settled_slot, oldest first for each half-hour."""
     with psycopg.connect(url) as conn:
         return conn.execute(
             "SELECT slot_start, fetched_at, actual, final_forecast"
