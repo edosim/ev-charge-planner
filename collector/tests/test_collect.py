@@ -57,7 +57,7 @@ def stored(url):
     with psycopg.connect(url) as conn:
         return (
             conn.execute(
-                "SELECT fetched_at, runner, slot_count, first_slot FROM forecast_snapshot"
+                "SELECT fetched_at, runner, triggered_by, slot_count, first_slot FROM forecast_snapshot"
             ).fetchall(),
             conn.execute("SELECT slot_start, forecast FROM forecast_value ORDER BY slot_start").fetchall(),
             conn.execute("SELECT body FROM forecast_raw").fetchall(),
@@ -128,21 +128,33 @@ def test_missing_database_url_exits_with_2(monkeypatch, capsys):
 
 def test_stores_snapshot_slots_and_raw_body(collector_url):
     transport, _ = fake_api(ok())
-    assert collect.collect_forecast(collector_url, "test", now=NOW, transport=transport) == 0
+    assert collect.collect_forecast(
+        collector_url,
+        runner="test",
+        triggered_by="cron-job.org",
+        now=NOW,
+        transport=transport,
+    ) == 0
 
     snapshots, values, raws = stored(collector_url)
-    assert snapshots == [(NOW, "test", 2, SLOT_0)]
+    assert snapshots == [(NOW, "test", "cron-job.org", 2, SLOT_0)]
     assert values == [(SLOT_0, 150), (SLOT_1, 140)]
     assert raws == [(RESPONSE,)]
 
 
 def test_slots_after_a_missing_forecast_are_stored(collector_url, capsys):
     transport, _ = fake_api(ok(RESPONSE_WITH_GAP))
-    assert collect.collect_forecast(collector_url, "test", now=NOW, transport=transport) == 0
+    assert collect.collect_forecast(
+        collector_url,
+        runner="test",
+        triggered_by="manual",
+        now=NOW,
+        transport=transport
+    ) == 0
     assert f"skipped 1 slot(s) without a forecast: {SLOT_1:%Y-%m-%d %H:%M}" in capsys.readouterr().err
 
     snapshots, values, raws = stored(collector_url)
-    assert snapshots == [(NOW, "test", 2, SLOT_0)]
+    assert snapshots == [(NOW, "test", "manual", 2, SLOT_0)]
     assert values == [(SLOT_0, 150), (SLOT_2, 130)]
     assert raws == [(RESPONSE_WITH_GAP,)]
 
@@ -155,12 +167,18 @@ def test_slots_after_a_missing_forecast_are_stored(collector_url, capsys):
 ])
 def test_unusable_response_is_kept_raw_and_the_run_fails(collector_url, capsys, body, message):
     transport, requests = fake_api(ok(body))
-    assert collect.collect_forecast(collector_url, "test", now=NOW, transport=transport) == 1
+    assert collect.collect_forecast(
+        collector_url,
+        runner="test",
+        triggered_by="manual",
+        now=NOW,
+        transport=transport
+    ) == 1
     assert message in capsys.readouterr().err
     assert len(requests) == 1                     # bad data is not retried
 
     snapshots, values, raws = stored(collector_url)
-    assert snapshots == [(NOW, "test", 0, None)]
+    assert snapshots == [(NOW, "test", "manual", 0, None)]
     assert values == []
     assert raws == [(body,)]
 
@@ -169,8 +187,8 @@ def test_same_snapshot_twice_is_stored_once(collector_url):
     slots = ForecastResponse.model_validate(RESPONSE).data
 
     with psycopg.connect(collector_url, autocommit=True) as conn:
-        first = collect.store_snapshot(conn, NOW, "test", RESPONSE, slots)
-        second = collect.store_snapshot(conn, NOW, "test", RESPONSE, slots)
+        first = collect.store_snapshot(conn, NOW, RESPONSE, slots, runner="test", triggered_by="manual")
+        second = collect.store_snapshot(conn, NOW, RESPONSE, slots, runner="test", triggered_by="manual")
 
     assert first is not None
     assert second is None
@@ -182,8 +200,32 @@ def test_other_runner_at_same_time_is_a_separate_snapshot(collector_url):
     slots = ForecastResponse.model_validate(RESPONSE).data
 
     with psycopg.connect(collector_url, autocommit=True) as conn:
-        assert collect.store_snapshot(conn, NOW, "github-actions", RESPONSE, slots) is not None
-        assert collect.store_snapshot(conn, NOW, "cloud-run", RESPONSE, slots) is not None
+        assert collect.store_snapshot(conn, NOW, RESPONSE, slots, runner="github-actions", triggered_by="schedule") is not None
+        assert collect.store_snapshot(conn, NOW, RESPONSE, slots, runner="manual", triggered_by="manual") is not None
+
+
+def test_triggered_by_values_match_the_database_check(collector_url):
+    with psycopg.connect(collector_url) as conn:
+        check = conn.execute(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
+            " WHERE conname = 'triggered_by_known'"
+        ).fetchone()
+    assert check is not None
+    # Expected: "CHECK ((triggered_by = ANY (ARRAY['manual'::text, 'schedule'::text, 'cron-job.org'::text])))"
+    assert set(check[0].split("'")[1::2]) == set(collect.TRIGGERED_BY_VALUES)
+
+
+@pytest.mark.parametrize("triggered_by", ["cron", "Manual", ""])
+def test_unknown_trigger_exits_with_2_before_fetching(monkeypatch, capsys, triggered_by):
+    monkeypatch.setenv("DATABASE_URL", "host=invalid.invalid")
+    monkeypatch.setenv("TRIGGER", triggered_by)
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("The API was called")
+
+    monkeypatch.setattr(collect, "fetch_body", fail_if_called)
+    assert collect.main(["forecast"]) == 2
+    assert "TRIGGER" in capsys.readouterr().err
 
 
 # ---- settle ----
@@ -330,7 +372,7 @@ def fill(collector_url, run_times, settled_until, missing_actual=None):
             start = t.replace(minute=0 if t.minute < 30 else 30, second=0, microsecond=0)
             body = {"data": [slot(start, 100)]}
             slots = ForecastResponse.model_validate(body).data
-            collect.store_snapshot(conn, t, "test", body, slots)
+            collect.store_snapshot(conn, t, body, slots, runner="test", triggered_by="manual")
         half_hours = sorted(settled_until - timedelta(minutes=30 * i) for i in range(7 * 48))
         settled = [ForecastResponse.model_validate({"data": [slot(t, 100, 90)]}).data[0]
                    for t in half_hours if t != missing_actual]
