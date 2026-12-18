@@ -85,3 +85,9 @@ def collector_url(migrated_db: Callable[[str], str]) -> str:
 def analyst_url(migrated_db: Callable[[str], str]) -> str:
     """Connection string for the read-only `analyst` role (same database as collector_url)."""
     return migrated_db("analyst")
+
+
+@pytest.fixture(autouse=True)
+def no_step_summary(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CI sets GITHUB_STEP_SUMMARY; without this, tests would write to CI's own run page."""
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)

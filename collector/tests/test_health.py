@@ -31,16 +31,6 @@ def test_healthy_metrics_give_no_problems():
     assert health.evaluate(GOOD) == ([], [])
 
 
-@pytest.mark.parametrize(("duration", "text"), [
-    (timedelta(minutes=31), "31 min"),
-    (timedelta(hours=2, minutes=57, seconds=31.37), "2 h 58 min"),
-    (timedelta(hours=30), "30 h 00 min"),
-    (None, "none"),
-])
-def test_durations_are_printed_nicely(duration, text):
-    assert health.fmt(duration) == text
-
-
 @pytest.mark.parametrize(("change", "words"), [
     ({"snapshots": 40}, "Only 40 snapshots"),
     ({"biggest_gap": timedelta(minutes=95)}, "A gap of"),

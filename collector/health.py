@@ -10,7 +10,7 @@ from psycopg.rows import class_row
 from pydantic import BaseModel, ConfigDict
 
 from common import db_is_transient, with_retries
-
+from summary import fmt_duration
 
 MIN_SNAPSHOTS_24H = 44                    # of 48 expected: up to 4 missed runs a day
 MAX_GAP = timedelta(minutes=75)           # one missed run gives ~60 min; two in a row ~90
@@ -56,14 +56,6 @@ class Health(BaseModel):
     newest_actual_age: timedelta | None     # time since the newest settled half-hour
     missing_actuals: int                    # half-hours without an actual, last 7 days
 
-def fmt(td: timedelta | None) -> str:
-    """A duration for people to read, e.g. '2 h 58 min' or '31 min'."""
-    if td is None:
-        return "none"
-    minutes = round(td.total_seconds() / 60)
-    hours, minutes = divmod(minutes, 60)
-    return f"{hours} h {minutes:02d} min" if hours else f"{minutes} min"
-
 
 def evaluate(h: Health) -> tuple[list[str], list[str]]:
     """Split the findings into problems (the run fails) and warnings (reported only)."""
@@ -72,17 +64,17 @@ def evaluate(h: Health) -> tuple[list[str], list[str]]:
     if h.snapshots < MIN_SNAPSHOTS_24H:
         problems.append(f"Only {h.snapshots} snapshots in the last 24 hours (expected at least {MIN_SNAPSHOTS_24H}).")
     if h.biggest_gap is not None and h.biggest_gap > MAX_GAP:
-        problems.append(f"A gap of {fmt(h.biggest_gap)} between snapshots (limit {fmt(MAX_GAP)}).")
+        problems.append(f"A gap of {fmt_duration(h.biggest_gap)} between snapshots (limit {fmt_duration(MAX_GAP)}).")
     if h.since_last is None or h.since_last > MAX_GAP:
-        waited = fmt(h.since_last) if h.since_last is not None else "over 24 hours"
-        problems.append(f"No snapshot for {waited} (limit {fmt(MAX_GAP)}).")
+        waited = fmt_duration(h.since_last) if h.since_last is not None else "over 24 hours"
+        problems.append(f"No snapshot for {waited} (limit {fmt_duration(MAX_GAP)}).")
     if h.unusable:
         problems.append(f"{h.unusable} snapshot(s) in the last 24 hours failed validation (raw body only).")
     if h.newest_actual_age is None:
         problems.append("No actuals are stored: settle may not be running.")
     elif h.newest_actual_age > MAX_ACTUAL_AGE:
         problems.append(
-            f"Newest actual is {fmt(h.newest_actual_age)} old (limit {fmt(MAX_ACTUAL_AGE)}): "
+            f"Newest actual is {fmt_duration(h.newest_actual_age)} old (limit {fmt_duration(MAX_ACTUAL_AGE)}): "
             "settle may not be running."
         )
     if h.missing_actuals:
@@ -109,9 +101,9 @@ def health(
 
     h = with_retries(read, db_is_transient, "Database read", sleep)
     print(
-        f"Last 24 h: {h.snapshots} snapshots, biggest gap {fmt(h.biggest_gap)}, "
-        f"last one {fmt(h.since_last)} ago, {h.unusable} unusable. "
-        f"Newest actual {fmt(h.newest_actual_age)} old; "
+        f"Last 24 h: {h.snapshots} snapshots, biggest gap {fmt_duration(h.biggest_gap)}, "
+        f"last one {fmt_duration(h.since_last)} ago, {h.unusable} unusable. "
+        f"Newest actual {fmt_duration(h.newest_actual_age)} old; "
         f"{h.missing_actuals} half-hour(s) without an actual in 7 days."
     )
     problems, warnings = evaluate(h)
