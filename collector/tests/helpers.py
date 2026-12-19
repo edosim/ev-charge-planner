@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 
+HALF_HOUR = timedelta(minutes=30)
 
 def fake_api(*responses):
     """A fake API that returns `responses` in turn and records each request."""
@@ -28,11 +29,10 @@ def slot(start, forecast, actual=None):
 
 NOW = datetime(2026, 12, 14, 22, 7, 15, tzinfo=timezone.utc)
 SLOT_0 = datetime(2026, 12, 14, 22, 0, tzinfo=timezone.utc)
-SLOT_1 = SLOT_0 + timedelta(minutes=30)
-SLOT_2 = SLOT_0 + timedelta(minutes=60)
+SLOT_1 = SLOT_0 + HALF_HOUR
+SLOT_2 = SLOT_0 + HALF_HOUR * 2
 
 RESPONSE = {"data": [slot(SLOT_0, 150), slot(SLOT_1, 140)]}
-
 
 def ok(body=RESPONSE):
     """A 200 response with `body` as its json"""

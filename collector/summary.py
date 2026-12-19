@@ -1,9 +1,12 @@
 """Run summaries with shared formatting written as Markdown to the GitHub Actions page"""
 
 import os
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
+
+import httpx
 
 HALF_HOUR = timedelta(minutes=30)
 MAX_RANGES_SHOWN = 10  # the rest go in a collapsed <details> block
@@ -70,3 +73,20 @@ def write_summary(markdown: str) -> None:
         return
     with open(path, "a", encoding="utf-8") as f:
         f.write(markdown + "\n")
+
+
+def describe_error(exc: Exception) -> str:
+    """What went wrong, safe for a public page: never the message, which can name the database host."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    return type(exc).__name__
+
+
+@contextmanager
+def failure_summary(title: str, run: str, what: str) -> Generator[None]:
+    """If the `with` block raises, say so on the run page, then let the error carry on."""
+    try:
+        yield
+    except Exception as exc:
+        write_summary(f"## ❌ {title}\n\n{run}\n\n{what} failed: {describe_error(exc)}. See the log for details.")
+        raise

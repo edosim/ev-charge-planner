@@ -9,9 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import summary
-from helpers import SLOT_0
-
-HALF_HOUR = timedelta(minutes=30)
+from helpers import SLOT_0, HALF_HOUR
 
 @pytest.mark.parametrize(("duration", "text"), [
     (timedelta(minutes=31), "31 min"),
