@@ -18,10 +18,43 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Re-enable scheduled workflows
+        id: enable
         env:
           GH_TOKEN: ${{ github.token }}
+          TRIGGER: ${{ github.event_name }}
         run: |
+          rows=""
+          all_active=true
           for workflow in collect.yml settle.yml health.yml keepalive.yml; do
             gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/enable"
-            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow" --jq '.path + ": " + .state'
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow" --jq '.state')
+            echo "$workflow: $state"
+            rows+="| \`$workflow\` | $state |"$'\n'
+            if [ "$state" != "active" ]; then all_active=false; fi
           done
+
+          if $all_active; then
+            heading="## ✅ All workflows enabled"
+          else
+            heading="## ❌ Some workflows are not active"
+          fi
+          {
+            echo "$heading"
+            echo
+            echo "Checked $(date -u '+%a %d %b %Y, %H:%M UTC'), triggered by \`$TRIGGER\`."
+            echo
+            echo "| Workflow | State |"
+            echo "|---|---|"
+            printf '%s' "$rows"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "written=true" >> "$GITHUB_OUTPUT"
+          $all_active
+
+      - name: Report a failed call
+        if: failure() && steps.enable.outputs.written != 'true'
+        run: |
+          {
+            echo "## ❌ Workflows not re-enabled"
+            echo
+            echo "A call to GitHub's API failed. See the log of the step above for details."
+          } >> "$GITHUB_STEP_SUMMARY"
