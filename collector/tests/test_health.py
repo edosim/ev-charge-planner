@@ -13,7 +13,7 @@ import forecast
 import health
 import settle
 from schemas import ForecastResponse
-from helpers import slot
+from helpers import generate_slots, slot
 
 
 HEALTH_NOW = datetime(2026, 12, 16, 4, 47, tzinfo=timezone.utc)
@@ -22,6 +22,7 @@ GOOD = health.Health(
     biggest_gap=timedelta(minutes=31),
     since_last=timedelta(minutes=10),
     unusable=0,
+    lookahead=timedelta(hours=47, minutes=53),
     newest_actual_age=timedelta(hours=2),
     missing_actuals=0,
 )
@@ -36,7 +37,9 @@ def test_healthy_metrics_give_no_problems():
     ({"biggest_gap": timedelta(minutes=95)}, "A gap of"),
     ({"since_last": timedelta(hours=2)}, "No snapshot for"),
     ({"since_last": None, "snapshots": 0}, "No snapshot for over 24 hours"),
-    ({"unusable": 1}, "failed validation"),
+    ({"unusable": 1}, "had no usable forecast"),
+    ({"lookahead": timedelta(hours=37)}, "The newest forecast reached only"),
+    ({"lookahead": None}, "The newest snapshot has no forecast"),
     ({"newest_actual_age": timedelta(hours=31)}, "settle may not be running"),
     ({"newest_actual_age": None}, "No actuals are stored"),
 ])
@@ -56,15 +59,16 @@ def test_health_rejects_impossible_values():
         health.Health(**{**GOOD.model_dump(), "snapshots": "lots"})
 
 
-def fill(collector_url, run_times, settled_until, missing_actual=None):
-    """Store one snapshot per run time, and actuals for the 7 days up to `settled_until`.
+def fill(collector_url, run_times, settled_until, slot_count=96, missing_actual=None):
+    """Store one snapshot per run time with `slot_count` slots,
+    and actuals for the 7 days up to `settled_until`.
 
     `missing_actual`: a half-hour to leave out of the actuals.
     """
     with psycopg.connect(collector_url, autocommit=True) as conn:
         for t in run_times:
             start = t.replace(minute=0 if t.minute < 30 else 30, second=0, microsecond=0)
-            body = {"data": [slot(start, 100)]}
+            body = {"data": generate_slots(start, slot_count)}
             slots = ForecastResponse.model_validate(body).data
             forecast.store_snapshot(conn, t, body, slots, runner="test", triggered_by="manual")
         half_hours = sorted(settled_until - timedelta(minutes=30 * i) for i in range(7 * 48))
@@ -107,3 +111,17 @@ def test_health_warns_about_missing_actuals_without_failing(collector_url, analy
          settled_until=datetime(2026, 12, 16, 3, 0, tzinfo=timezone.utc), missing_actual=hole)
     assert health.health(analyst_url, now=HEALTH_NOW) == 0
     assert "Warning: 1 half-hour(s) in the last 7 days have no actual value." in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("slot_count", "message"),[
+    (0, "The newest snapshot has no forecast."),
+    (75, "reached only 37 h 23 min ahead (limit 42 h 00 min)")
+])
+def test_only_newest_snapshot_is_not_complete(collector_url, analyst_url, capsys, slot_count, message):
+    newest, *earlier = every_half_hour(HEALTH_NOW)
+    settled_until = datetime(2026, 12, 16, 3, 0, tzinfo=timezone.utc)
+    fill(collector_url, earlier, settled_until)
+    fill(collector_url, [newest], settled_until, slot_count=slot_count)
+
+    assert health.health(analyst_url, now=HEALTH_NOW) == 1
+    assert message in capsys.readouterr().err

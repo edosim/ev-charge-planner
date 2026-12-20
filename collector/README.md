@@ -26,7 +26,7 @@ A fourth workflow, `keepalive.yml`, runs every Monday and re-enables all four wo
 1. **Triggering.** cron-job.org calls GitHub's API to start each workflow on time. GitHub's own `schedule` stays in each workflow as a backup, but isn't relied on: in the first 24 hours it started only one run.
 2. **`forecast`.** The response is fetched as raw JSON, with up to 3 attempts on network errors, 429 and 5xx. It is then validated with the app's own `ForecastResponse` model, so the data passes the same checks as in the live app. One transaction stores the snapshot, the raw body and one row per half-hour. The raw body is stored even if the response fails validation.
 3. **`settle`.** A single `INSERT ... SELECT` turns the slots into rows with `unnest`, compares them with the latest stored version, and inserts only rows that are `IS DISTINCT FROM` it. Revisions are added as new rows, never overwritten.
-4. **`health`.** One SQL query, built from CTEs, a `lag` window function, `FILTER` and a `generate_series` anti-join, checks how up to date the data is. The run fails if, in the last 24 hours, there are fewer than 44 of 48 snapshots, a gap over 75 minutes or an unusable response; if the latest snapshot is over 75 minutes old; or if the newest actual is over 30 hours old.
+4. **`health`.** One SQL query, built from CTEs, a `lag` window function, `FILTER` and a `generate_series` anti-join, checks how up to date the data is. The run fails if, in the last 24 hours, there are fewer than 44 of 48 snapshots, a gap over 75 minutes or an unusable response; if the latest snapshot is over 75 minutes old or reaches less than 42 hours ahead; or if the newest actual is over 30 hours old.
 
 ## Data
 

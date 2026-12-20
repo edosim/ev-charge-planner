@@ -3,17 +3,15 @@
 Tests that use `collector_url` need the local Postgres (see conftest.py) and are skipped without it.
 """
 
-from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import httpx
 import psycopg
 import pytest
 
 import forecast
-from helpers import HALF_HOUR, NOW, RESPONSE, SLOT_0, SLOT_1, SLOT_2, fake_api, ok, slot
+from helpers import HALF_HOUR, NOW, RESPONSE, SLOT_0, SLOT_1, SLOT_2, fake_api, generate_slots, ok, slot
 from schemas import ForecastResponse
-import summary
 
 
 RESPONSE_WITH_GAP = {"data": [slot(SLOT_0, 150), slot(SLOT_1, None), slot(SLOT_2, 130)]}
@@ -124,14 +122,6 @@ def test_triggered_by_values_match_the_database_check(collector_url):
 
 # --- Summary markdown ---
 
-def generate_slots(start: datetime, forecasts: int | Sequence[int | None]) -> list[dict]:
-    """Generate consecutive slots. `forecasts` should be an int (number of slots with forecast 150)
-    or a sequence of forecast values."""
-    if isinstance(forecasts, int):
-        return [slot(start + HALF_HOUR * n, 150) for n in range(forecasts)]
-    return [slot(start + HALF_HOUR * n, f) for n, f in enumerate(forecasts)]
-
-
 def split_slots(raw):
     """Parse slots as collect_forecast does. Those with a forecast, and the start times of those without."""
     all_slots = ForecastResponse.model_validate({"data": raw}).data
@@ -156,10 +146,7 @@ SOME_MISSING = "## ⚠️ Forecast stored, some missing"
     (RESPONSE_WITH_NULL["data"], SOME_MISSING),         # null in the middle
     (generate_slots(SLOT_0 - HALF_HOUR, [None] + [150] * 96), STORED),  # null in extra past slot
 ])
-def test_stored_summary_has_the_right_heading(tmp_path, monkeypatch, slots, heading):
-    path = tmp_path / "summary.md"
-    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
-
+def test_stored_summary_has_the_right_heading(slots, heading):
     lines = forecast.stored_summary(RUN, NOW, 1234, *split_slots(slots)).splitlines()
 
     assert lines[0] == heading

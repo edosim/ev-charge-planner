@@ -20,7 +20,7 @@ from summary import (
 )
 
 EXPECTED_SLOTS = 96                   # 48 hours, from the half-hour in progress
-MAX_SHORTFALL = timedelta(hours=6)
+MAX_SHORTFALL = timedelta(hours=6)    # normal responses end up to 2 h 30 min early (excluding outage started on 17 Dec)
 
 # must match values in db/migrations/004_snapshot_trigger.sql,
 # tested by ./tests/test_forecast.py::test_triggered_by_values_match_the_database_check
