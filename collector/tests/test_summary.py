@@ -104,3 +104,12 @@ def test_nothing_is_written_outside_github_actions(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     summary.write_summary("## ✅ First")
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(("retried", "note"), [
+    ([], ""),
+    (["error 1"], "\n\nRetried once: error 1."),
+    (["error 1", "error 2"], "\n\nRetried 2 times: error 1; error 2."),
+])
+def test_retry_note_returns_correct_string(retried, note):
+    assert summary.retry_note(retried) == note

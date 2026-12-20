@@ -3,6 +3,7 @@
 None of these need a database: they use no connection string, or an unusable one.
 """
 
+import psycopg
 import pytest
 
 import collect
@@ -26,3 +27,17 @@ def test_unknown_trigger_exits_with_2_before_fetching(monkeypatch, capsys, trigg
     monkeypatch.setattr(forecast, "fetch_body", fail_if_called)
     assert collect.main(["forecast"]) == 2
     assert "TRIGGER" in capsys.readouterr().err
+
+
+def test_operational_error_does_not_expose_host(monkeypatch, capsys):
+    monkeypatch.setenv("DATABASE_URL", "host=invalid.invalid")
+
+    def fail_with_operational_error(*args, **kwargs):
+        raise psycopg.OperationalError("failed to resolve host 'db-host.invalid'")
+
+    monkeypatch.setattr(collect, "health", fail_with_operational_error)
+
+    assert collect.main(["health"]) == 1
+    err = capsys.readouterr().err
+    assert "db-host.invalid" not in err
+    assert err == "Could not use the database (OperationalError).\n"

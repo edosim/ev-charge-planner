@@ -16,7 +16,7 @@ from neso import fetch_body, http_is_transient
 from schemas import ForecastResponse, Slot
 from summary import (
     HALF_HOUR, failure_summary, fmt_duration, fmt_halfhour, fmt_moment,
-    group_halfhours, ranges_as_markdown, write_summary,
+    group_halfhours, ranges_as_markdown, retry_note, write_summary,
 )
 
 EXPECTED_SLOTS = 96                   # 48 hours, from the half-hour in progress
@@ -133,10 +133,11 @@ def collect_forecast(
     fetched_at = now or datetime.now(timezone.utc)
 
     run = f"{fmt_moment(fetched_at)}, by `{runner}`, triggered by `{triggered_by}`."
+    retried: list[str] = []
 
     with failure_summary("Forecast not stored", run, "The request to NESO"):
         body = with_retries(
-            lambda: fetch_body(fetched_at, transport), http_is_transient, "Forecast request", sleep
+            lambda: fetch_body(fetched_at, transport), http_is_transient, "Forecast request", sleep, retried
         )
 
     # Validate with the app's own models. A body that fails is still stored (raw only),
@@ -163,7 +164,7 @@ def collect_forecast(
             return store_snapshot(conn, fetched_at, body, slots, runner=runner, triggered_by=triggered_by)
 
     with failure_summary("Forecast not stored", run, "The database write"):
-        snapshot_id = with_retries(save, db_is_transient, "Database write", sleep)
+        snapshot_id = with_retries(save, db_is_transient, "Database write", sleep, retried)
     if snapshot_id is None:
         print(f"Snapshot fetched at {fetched_at:%Y-%m-%d %H:%M:%S} UTC was already stored.")
     elif slots:
@@ -177,10 +178,10 @@ def collect_forecast(
     # The snapshot is committed by now, so a mistake in a summary can't lose it.
     if problem:
         print(problem, file=sys.stderr)
-        write_summary(rejected_summary(run, problem))
+        write_summary(rejected_summary(run, problem) + retry_note(retried))
         return 1
     if snapshot_id is None:
-        write_summary(f"## ✅ Forecast already stored\n\n{run}")
+        write_summary(f"## ✅ Forecast already stored\n\n{run}" + retry_note(retried))
     else:
-        write_summary(stored_summary(run, fetched_at, snapshot_id, slots, missing))
+        write_summary(stored_summary(run, fetched_at, snapshot_id, slots, missing) + retry_note(retried))
     return 0

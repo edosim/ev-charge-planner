@@ -82,6 +82,14 @@ def describe_error(exc: Exception) -> str:
     return type(exc).__name__
 
 
+def retry_note(retried: list[str]) -> str:
+    """A paragraph listing the retried failures, for the end of a summary. Empty if nothing was retried."""
+    if not retried:
+        return ""
+    times = "once" if len(retried) == 1 else f"{len(retried)} times"
+    return f"\n\nRetried {times}: {'; '.join(retried)}."
+
+
 @contextmanager
 def failure_summary(title: str, run: str, what: str) -> Generator[None]:
     """If the `with` block raises, say so on the run page, then let the error carry on."""

@@ -306,3 +306,56 @@ def test_rejected_summary_without_details_has_no_details_block():
 
     assert "The API returned no slots with a forecast. The raw body was kept." in text
     assert "<details>" not in text
+
+
+def test_summary_mentions_a_request_retry(collector_url, tmp_path, monkeypatch):
+    path = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
+
+    transport, _ = fake_api(httpx.Response(503), ok(FULL_RESPONSE))
+    assert forecast.collect_forecast(
+        collector_url,
+        runner="test",
+        triggered_by="cron-job.org",
+        now=NOW,
+        transport=transport,
+        sleep=lambda s: None,
+    ) == 0
+
+    lines = path.read_text(encoding="utf-8").splitlines()
+
+    assert lines[0] == STORED
+    assert lines[-1] == "Retried once: Forecast request failed (HTTP 503)."
+
+
+def test_summary_mentions_a_database_retry(collector_url, tmp_path, monkeypatch):
+    path = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
+
+    real_connect = psycopg.connect
+    calls = []
+
+    def connect_on_second_try(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise psycopg.OperationalError("failed to resolve host 'db-host.invalid'")
+        return real_connect(*args, **kwargs)
+
+    monkeypatch.setattr(psycopg, "connect", connect_on_second_try)
+
+    transport, _ = fake_api(ok(FULL_RESPONSE))
+    assert forecast.collect_forecast(
+        collector_url,
+        runner="test",
+        triggered_by="cron-job.org",
+        now=NOW,
+        transport=transport,
+        sleep=lambda s: None,
+    ) == 0
+
+    lines = path.read_text(encoding="utf-8").splitlines()
+
+    assert lines[0] == STORED
+    assert lines[-1] == "Retried once: Database write failed (OperationalError)."
+    snapshots, values, _ = stored(collector_url)
+    assert len(snapshots) == 1 and len(values) == 96

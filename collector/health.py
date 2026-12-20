@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 
 from common import db_is_transient, with_retries
 from summary import (
-    failure_summary, fmt_duration, fmt_moment, group_halfhours, ranges_as_markdown, write_summary,
+    failure_summary, fmt_duration, fmt_moment, group_halfhours, ranges_as_markdown, retry_note, write_summary,
 )
 
 MIN_SNAPSHOTS_24H = 44                    # of 48 expected: up to 4 missed runs a day
@@ -187,8 +187,10 @@ def health(
         return h
 
     run = f"Checked {fmt_moment(checked_at)}."
+    retried: list[str] = []
+
     with failure_summary("Health check not completed", run, "The database read"):
-        h = with_retries(read, db_is_transient, "Database read", sleep)
+        h = with_retries(read, db_is_transient, "Database read", sleep, retried)
 
     print(
         f"Last 24 h: {h.snapshots} snapshots, biggest gap {fmt_duration(h.biggest_gap)}, "
@@ -204,5 +206,5 @@ def health(
         elif c.result == "❌":
             print(f"Problem: {c.message}", file=sys.stderr)
 
-    write_summary(health_summary(run, checks, h.missing_actuals))
+    write_summary(health_summary(run, checks, h.missing_actuals) + retry_note(retried))
     return 1 if any(c.result == "❌" for c in checks) else 0

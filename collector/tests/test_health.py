@@ -208,3 +208,25 @@ def test_unreachable_database_summary(tmp_path, monkeypatch):
     text = path.read_text(encoding="utf-8")
     assert "❌ Health check not completed" in text
     assert "invalid.invalid" not in text
+
+
+def test_summary_mentions_a_retry(collector_url, analyst_url, tmp_path, monkeypatch):
+    fill(collector_url, every_half_hour(HEALTH_NOW), settled_until=datetime(2026, 12, 16, 3, 0, tzinfo=timezone.utc))
+    path = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
+
+    real_connect = psycopg.connect
+    calls = []
+
+    def connect_on_second_try(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise psycopg.OperationalError("failed to resolve host 'db-host.invalid'")
+        return real_connect(*args, **kwargs)
+
+    monkeypatch.setattr(psycopg, "connect", connect_on_second_try)
+
+    assert health.health(analyst_url, now=HEALTH_NOW, sleep=lambda s: None) == 0
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("## ✅ Collection is on track")
+    assert text.endswith("Retried once: Database read failed (OperationalError).\n")
