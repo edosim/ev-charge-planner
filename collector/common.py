@@ -7,6 +7,8 @@ from typing import TypeVar
 
 import psycopg
 
+from summary import describe_error
+
 ATTEMPTS = 3  # retry count for NESO's API and Neon's database
 
 T = TypeVar("T")
@@ -16,9 +18,12 @@ def with_retries(
     is_transient: Callable[[Exception], bool],
     what: str,
     sleep: Callable[[float], None] = time.sleep,
+    retried: list[str] | None = None,
 ) -> T:
     """Run `action`. If it fails with a transient error (checked by is_transient), wait 2 s then 4 s and try again.
-    `what` should describe `action` for describing errors."""
+    `what` should describe `action` for describing errors.
+
+    `retried` keeps a record of the failures if not None."""
     for attempt in range(1, ATTEMPTS + 1):
         try:
             return action()
@@ -26,7 +31,10 @@ def with_retries(
             if attempt == ATTEMPTS or not is_transient(exc):
                 raise
             delay = 2**attempt
-            print(f"{what} failed ({exc!r}); retrying in {delay} s", file=sys.stderr)
+            failure = f"{what} failed ({describe_error(exc)})"
+            print(f"{failure}; retrying in {delay} s", file=sys.stderr)
+            if retried is not None:
+                retried.append(failure)
             sleep(delay)
     raise AssertionError("unreachable")
 

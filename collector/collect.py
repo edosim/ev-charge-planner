@@ -22,14 +22,26 @@ import os
 import sys
 from pathlib import Path
 
+import psycopg
+
 # Reuse the app's API address and models
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 from forecast import collect_forecast, TRIGGERED_BY_VALUES
 from health import health
 from settle import settle
+from summary import describe_error
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return run_command(argv)
+    except psycopg.OperationalError as exc:
+        # Its message can name the database host, and the run's log is public.
+        print(f"Could not use the database ({describe_error(exc)}).", file=sys.stderr)
+        return 1
+
+
+def run_command(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

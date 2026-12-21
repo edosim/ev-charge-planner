@@ -39,7 +39,7 @@ def test_fetch_settled_asks_for_the_last_7_days():
 
 def test_settle_without_actuals_exits_with_1_before_touching_the_database(capsys):
     transport, _ = fake_api(ok({"data": [slot(PAST_2, 130)]}))
-    # "host=invalid.invalid" would return and OperationalError if it connects to the database
+    # "host=invalid.invalid" would return an OperationalError if it connects to the database
     # before validating the slots
     assert settle.settle("host=invalid.invalid", now=SETTLE_NOW, transport=transport) == 1
     assert "no slots with an actual" in capsys.readouterr().err
@@ -87,4 +87,3 @@ def test_settle_keeps_both_versions_of_a_revised_slot(collector_url, revised):
         ).fetchone()
     intensity = revised["intensity"]
     assert latest == (intensity["actual"], intensity["forecast"])
-

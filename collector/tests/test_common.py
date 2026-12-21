@@ -4,6 +4,7 @@ No database needed.
 """
 
 import httpx
+import psycopg
 import pytest
 
 import common
@@ -40,3 +41,28 @@ def test_does_not_retry_client_errors():
             lambda: neso.fetch_body(NOW, transport), neso.http_is_transient, "test", lambda s: None
         )
     assert len(requests) == 1
+
+
+def test_retried_failures_are_recorded_without_the_host(capsys):
+    calls = []
+
+    def connect():
+        calls.append(1)
+        if len(calls) < 3:
+            raise psycopg.OperationalError("failed to resolve host 'db-host.invalid'")
+        return "connected"
+
+    retried: list[str] = []
+    result = common.with_retries(connect, common.db_is_transient, "Database write", lambda s: None, retried)
+
+    assert result == "connected"
+    assert retried == ["Database write failed (OperationalError)"] * 2
+    assert "db-host" not in capsys.readouterr().err
+
+
+def test_retried_list_stays_empty_when_nothing_fails():
+    retried: list[str] = []
+    result = common.with_retries(lambda: "connected", common.db_is_transient, "Database write", lambda s: None, retried)
+
+    assert result == "connected"
+    assert retried == []
