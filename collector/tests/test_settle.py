@@ -13,10 +13,47 @@ from pydantic import ValidationError
 import neso
 import settle
 from helpers import fake_api, ok, slot
-from schemas import ForecastResponse
 from summary import HALF_HOUR, fmt_halfhour, start_of_halfhour
 
 
+# --- Test SettledResponse ---
+INTENSITY = {"forecast": 150, "actual": 140, "index": "moderate"}
+DATA = [
+    {"from": "2026-10-27T12:00Z", "to": "2026-10-27T12:30Z", "intensity": INTENSITY},
+    {"from": "2026-10-27T12:30Z", "to": "2026-10-27T13:00Z", "intensity": INTENSITY},
+    {"from": "2026-10-27T13:00Z", "to": "2026-10-27T13:30Z", "intensity": INTENSITY},
+    # half-hour gap
+    {"from": "2026-10-27T14:00Z", "to": "2026-10-27T14:30Z", "intensity": INTENSITY},
+    # overlapping slot
+    {"from": "2026-10-27T14:15Z", "to": "2026-10-27T14:45Z", "intensity": INTENSITY},
+    # earlier slot
+    {"from": "2026-10-27T11:00Z", "to": "2026-10-27T11:30Z", "intensity": INTENSITY},
+    # repeated slot
+    {"from": "2026-10-27T12:30Z", "to": "2026-10-27T13:00Z", "intensity": INTENSITY},
+]
+
+
+def test_settled_response_accepts_api_format_and_gap():
+    data = settle.SettledResponse.model_validate({"data": DATA[:4]}).data
+    assert len(data) == 4
+
+
+def test_settled_response_rejects_overlapping_slots():
+    with pytest.raises(ValidationError, match="must be ordered"):
+        settle.SettledResponse.model_validate({"data": DATA[:5]})
+
+
+def test_settled_response_rejects_slots_not_in_chronological_order():
+    with pytest.raises(ValidationError, match="must be ordered"):
+        settle.SettledResponse.model_validate({"data": DATA[:4] + [DATA[5]]})
+
+
+def test_settled_response_rejects_repeated_slots():
+    with pytest.raises(ValidationError, match="must be ordered"):
+        settle.SettledResponse.model_validate({"data": DATA[:4] + [DATA[6]]})
+
+
+# --- test settle ---
 SETTLE_NOW = datetime(2026, 12, 15, 3, 17, tzinfo=timezone.utc)
 PAST_0 = datetime(2026, 12, 15, 2, 0, tzinfo=timezone.utc)
 PAST_1 = PAST_0 + HALF_HOUR
@@ -105,8 +142,8 @@ def test_settle_keeps_both_versions_of_a_revised_slot(collector_url, capsys, rev
     (150, None, "revised"),         # a final forecast disappears
 ])
 def test_a_missing_final_forecast_is_compared_as_a_value(collector_url, before, after, change):
-    first = ForecastResponse.model_validate({"data": [slot(PAST_0, before, 148)]}).data
-    second = ForecastResponse.model_validate({"data": [slot(PAST_0, after, 148)]}).data
+    first = settle.SettledResponse.model_validate({"data": [slot(PAST_0, before, 148)]}).data
+    second = settle.SettledResponse.model_validate({"data": [slot(PAST_0, after, 148)]}).data
 
     with psycopg.connect(collector_url, autocommit=True) as conn:
         settle.store_settled(conn, SETTLE_NOW, first)
@@ -118,8 +155,8 @@ def test_a_missing_final_forecast_is_compared_as_a_value(collector_url, before, 
 
 def test_store_settled_labels_each_half_hour(collector_url):
     later = SETTLE_NOW + timedelta(days=1)
-    first = ForecastResponse.model_validate({"data": [slot(PAST_0, 150, 148), slot(PAST_1, 140, 145)]}).data
-    second = ForecastResponse.model_validate(
+    first = settle.SettledResponse.model_validate({"data": [slot(PAST_0, 150, 148), slot(PAST_1, 140, 145)]}).data
+    second = settle.SettledResponse.model_validate(
         {"data": [slot(PAST_0, 150, 148), slot(PAST_1, 140, 147), slot(PAST_2, 130, 131)]}
     ).data
 
@@ -417,3 +454,25 @@ def test_summary_mentions_a_database_retry(collector_url, tmp_path, monkeypatch)
     assert lines[-1] == "Retried once: Database write failed (OperationalError)."
 
     assert len(settled_rows(collector_url)) == 2
+
+
+def test_settle_response_with_gaps_is_accepted(collector_url, tmp_path, monkeypatch):
+    path = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
+
+    response = {"data": [slot(PAST_0 - HALF_HOUR, 150, 148),
+                         slot(PAST_1, 140, 130)]}
+    transport, _ = fake_api(ok(response))
+
+    assert settle.settle(collector_url, now=SETTLE_NOW, transport=transport) == 0
+    rows = settled_rows(collector_url)
+    assert len(rows) == 2
+    assert [r[0] for r in rows] == [PAST_0 - HALF_HOUR, PAST_1]
+
+    messages = [
+        "## ⚠️ Actuals settled, some missing",
+        "Missing:",
+        "- 15 Dec 02:00 to 15 Dec 02:30 (1 half-hour)",
+    ]
+    for message in messages:
+        assert message in path.read_text(encoding="utf-8")

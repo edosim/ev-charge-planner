@@ -5,16 +5,16 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from typing import Literal
+from typing import Literal, Self
 
 import httpx
 import psycopg
 from psycopg.rows import class_row
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from common import db_is_transient, with_retries
 from neso import fetch_settled, http_is_transient
-from schemas import ForecastResponse, Slot
+from schemas import Slot
 from summary import (
     HALF_HOUR, MAX_RANGES_SHOWN, failure_summary, fmt_halfhour, fmt_moment,
     group_halfhours, ranges_as_markdown, retry_note, start_of_halfhour, write_summary,
@@ -55,6 +55,25 @@ SELECT slot_start, change, old_actual, actual, old_final_forecast, final_forecas
 FROM compared
 ORDER BY slot_start
 """
+
+
+class SettledResponse(BaseModel):
+    """NESO's response to `/intensity/{from}/{to}`, as used by settle.
+    Unlike `ForecastResponse` in the backend, gaps between slots are allowed.
+    Half-hours must still be in order and not overlap.
+    """
+    data: list[Slot]
+
+    # gaps are allowed. settle keeps no raw body, so it stores what it can and reports the rest as missing.
+    @model_validator(mode="after")
+    def check_ordered_and_not_overlapping(self) -> Self:
+        """Check that slots are ordered and not overlapping in time."""
+        for previous, current in zip(self.data[:-1], self.data[1:]):
+            if previous.end > current.start:
+                raise ValueError("Slots must be ordered and not overlap. The slot starting at "
+                                 f"{previous.start:%Y-%m-%d %H:%M} UTC ends at {previous.end:%Y-%m-%d %H:%M} UTC, "
+                                 f"which is later than the next slot starting at {current.start:%Y-%m-%d %H:%M} UTC")
+        return self
 
 
 class SettledSlot(BaseModel):
@@ -164,9 +183,9 @@ def settle(
             lambda: fetch_settled(fetched_at, SETTLE_LOOKBACK, transport),
             http_is_transient, "Settled request", sleep, retried,
         )
-    # A response the app's models reject raises ValidationError, so the run fails.
+
     with failure_summary("Actuals not settled", run, "Checking the response"):
-        all_slots = ForecastResponse.model_validate(body).data
+        all_slots = SettledResponse.model_validate(body).data
 
     # The half-hour in progress has no actual yet.
     slots = [s for s in all_slots if s.intensity.actual is not None]
