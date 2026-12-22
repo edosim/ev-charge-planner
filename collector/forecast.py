@@ -16,7 +16,7 @@ from neso import fetch_body, http_is_transient
 from schemas import ForecastResponse, Slot
 from summary import (
     HALF_HOUR, failure_summary, fmt_duration, fmt_halfhour, fmt_moment,
-    group_halfhours, ranges_as_markdown, retry_note, write_summary,
+    group_halfhours, ranges_as_markdown, retry_note, start_of_halfhour, write_summary,
 )
 
 EXPECTED_SLOTS = 96                   # 48 hours, from the half-hour in progress
@@ -80,7 +80,7 @@ def store_snapshot(
 
 def missing_halfhours(fetched_at: datetime, slots: list[Slot]) -> list[datetime]:
     """The expected half-hours that aren't in `slots`."""
-    first = fetched_at.replace(minute=fetched_at.minute // 30 * 30, second=0, microsecond=0)
+    first = start_of_halfhour(fetched_at)
     expected = [first + HALF_HOUR * n for n in range(EXPECTED_SLOTS)]
     saved = {s.start for s in slots}
     return [t for t in expected if t not in saved]
