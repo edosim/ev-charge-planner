@@ -56,6 +56,11 @@ def group_halfhours(starts: Iterable[datetime]) -> list[TimeRange]:
     return ranges
 
 
+def start_of_halfhour(dt: datetime) -> datetime:
+    """The start of the half-hour that `dt` falls in, e.g. 22:37:15 gives 22:30:00."""
+    return dt.replace(minute=dt.minute // 30 * 30, second=0, microsecond=0)
+
+
 def ranges_as_markdown(ranges: list[TimeRange]) -> str:
     """A bullet list of ranges; those after the first MAX_RANGES_SHOWN are collapsed."""
     bullets = [f"- {fmt_range(r)}" for r in ranges]

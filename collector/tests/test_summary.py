@@ -113,3 +113,13 @@ def test_nothing_is_written_outside_github_actions(tmp_path, monkeypatch):
 ])
 def test_retry_note_returns_correct_string(retried, note):
     assert summary.retry_note(retried) == note
+
+
+@pytest.mark.parametrize(("dt", "expected"), [
+    (datetime(2026, 12, 21, 20, 7, tzinfo=timezone.utc), datetime(2026, 12, 21, 20, 0, tzinfo=timezone.utc)),
+    (datetime(2026, 12, 21, 20, 37, tzinfo=timezone.utc), datetime(2026, 12, 21, 20, 30, tzinfo=timezone.utc)),
+    (datetime(2026, 12, 21, 20, 0, tzinfo=timezone.utc), datetime(2026, 12, 21, 20, 0, tzinfo=timezone.utc)),
+    (datetime(2026, 12, 21, 20, 30, tzinfo=timezone.utc), datetime(2026, 12, 21, 20, 30, tzinfo=timezone.utc)),
+])
+def test_start_of_half_hour_rounds_down_to_00_or_30(dt, expected):
+    assert summary.start_of_halfhour(dt) == expected
