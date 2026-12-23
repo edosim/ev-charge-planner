@@ -18,6 +18,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000   # bytes per second
+          GIT_HTTP_LOW_SPEED_TIME: 30      # seconds below that before giving up
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
