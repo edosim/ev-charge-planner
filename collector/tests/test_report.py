@@ -71,20 +71,20 @@ BAD_COLLECT_WEEK = [
 def test_collect_table_shows_every_row():
     lines = report.collect_report_summary(BAD_COLLECT_WEEK).splitlines()
 
-    assert lines[0] == "## Forecast collection"
-    assert lines[2] == "14 Dec to 20 Dec"
+    assert lines[0] == "## Forecast collection, 14 Dec to 20 Dec"
+    assert lines[2] == "**51 of 336 half-hours without a snapshot.**"
     assert lines[4] == "| Item | Total/Max | Mon | Tue | Wed | Thu | Fri | Sat | Sun |"
     assert lines[6:17] == [
         "| Snapshots | 291 | 48 | 47 | 49 | 0 | 51 | 48 | 48 |",
         "| Half-hours without a snapshot | 51 | 0 | 2 | 1 | 48 | 0 | 0 | 0 |",
         "| Biggest gap | 24 h 30 min | 2 h 00 min | 1 h 00 min | 1 h 30 min | N/A | 24 h 30 min | 30 min | 30 min |",
-        "| Manual | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 0 |",
-        "| Schedule | 4 | 0 | 1 | 0 | 0 | 3 | 0 | 0 |",
-        "| cron-job.org | 285 | 48 | 46 | 47 | 0 | 48 | 48 | 48 |",
-        "| Snapshots with 96+ forecasts | 211 | 48 | 42 | 46 | 0 | 50 | 25 | 0 |",
-        "| Snapshots with 84-95 forecasts | 9 | 0 | 5 | 3 | 0 | 1 | 0 | 0 |",
-        "| Snapshots with 1-83 forecasts | 12 | 0 | 0 | 0 | 0 | 0 | 12 | 0 |",
-        "| Snapshots with no forecasts | 59 | 0 | 0 | 0 | 0 | 0 | 11 | 48 |",
+        "| Started by hand | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 0 |",
+        "| Started by GitHub's schedule | 4 | 0 | 1 | 0 | 0 | 3 | 0 | 0 |",
+        "| Started by cron-job.org | 285 | 48 | 46 | 47 | 0 | 48 | 48 | 48 |",
+        "| Complete (96+ forecasts) | 211 | 48 | 42 | 46 | 0 | 50 | 25 | 0 |",
+        "| Ended early (84–95) | 9 | 0 | 5 | 3 | 0 | 1 | 0 | 0 |",
+        "| Ended too early (1–83) | 12 | 0 | 0 | 0 | 0 | 0 | 12 | 0 |",
+        "| Empty | 59 | 0 | 0 | 0 | 0 | 0 | 11 | 48 |",
         "| Longest early ending | 6 h 30 min | 0 min | 6 h 00 min | 1 h 00 min | N/A | 30 min | 6 h 30 min | N/A |",
     ]
 
@@ -121,7 +121,7 @@ def test_collect_summary_picks_correct_weekday_and_number_of_days():
     lines = report.collect_report_summary(week).splitlines()
 
     assert lines[4] == "| Item | Total/Max | Sun | Mon | Tue | Wed | Thu | Fri |"
-    assert lines[5] == "| -- | -- | -- | -- | -- | -- | -- | -- |"
+    assert lines[5] == "| -- | --: | --: | --: | --: | --: | --: | --: |"
 
 # --- Forecast collection, from the database ---
 
@@ -234,13 +234,13 @@ BAD_SETTLE_WEEK = [
 def test_settle_table_shows_every_row():
     lines = report.settle_report_summary(BAD_SETTLE_WEEK).splitlines()
 
-    assert lines[0] == "## Actuals and final forecasts"
-    assert lines[2] == "07 Dec to 13 Dec"
+    assert lines[0] == "## Actuals and final forecasts, 07 Dec to 13 Dec"
+    assert lines[2] == "**275 of 336 half-hours have an actual; 58 were revised by at most 9 gCO₂/kWh.**"
     assert lines[4] == "| Item | Total/Max | Mon | Tue | Wed | Thu | Fri | Sat | Sun |"
     assert lines[6:12] == [
-        "| Actuals | 275 | 48 | 48 | 36 | 0 | 48 | 47 | 48 |",
-        "| Forecasts | 271 | 48 | 48 | 36 | 0 | 45 | 46 | 48 |",
-        "| Revised slots | 58 | 29 | 29 | 0 | 0 | 0 | 0 | 0 |",
+        "| Half-hours with an actual | 275 | 48 | 48 | 36 | 0 | 48 | 47 | 48 |",
+        "| Half-hours with a final forecast | 271 | 48 | 48 | 36 | 0 | 45 | 46 | 48 |",
+        "| Half-hours revised | 58 | 29 | 29 | 0 | 0 | 0 | 0 | 0 |",
         "| Revisions | 64 | 29 | 35 | 0 | 0 | 0 | 0 | 0 |",
         "| Longest time to last revision | 18 h 12 min | 18 h 12 min | 6 h 10 min | N/A | N/A | N/A | N/A | N/A |",
         "| Biggest change in an actual (gCO₂/kWh) | 9 | 7 | 9 | 0 | 0 | 0 | 0 | 0 |",
@@ -252,12 +252,12 @@ def test_settle_summary_shows_missing_slots_as_ranges():
 
     assert lines[12:] == [
         "",
-        "Slots without an actual value:",
+        "Half-hours without an actual value:",
         "",
         "- 09 Dec 18:00 to 11 Dec 00:00 (60 half-hours)",
         "- 12 Dec 02:00 to 12 Dec 02:30 (1 half-hour)",
         "",
-        "Slots with an actual value but no forecast value:",
+        "Half-hours with an actual value but no forecast value:",
         "",
         "- 11 Dec 01:30 to 11 Dec 03:00 (3 half-hours)",
         "- 12 Dec 01:30 to 12 Dec 02:00 (1 half-hour)"
@@ -268,6 +268,7 @@ def test_settle_summary_of_a_good_week_ends_with_the_table():
     lines = report.settle_report_summary(GOOD_SETTLE_WEEK).splitlines()
 
     assert len(lines) == 12
+    assert lines[2] == "**336 of 336 half-hours have an actual; none were revised.**"
     assert lines[-1].startswith("| Biggest change in an actual (gCO₂/kWh) | 0 |")
 
 
@@ -276,7 +277,7 @@ def test_settle_summary_picks_correct_weekday_and_number_of_days():
     lines = report.settle_report_summary(week).splitlines()
 
     assert lines[4] == "| Item | Total/Max | Sun | Mon | Tue | Wed | Thu | Fri |"
-    assert lines[5] == "| -- | -- | -- | -- | -- | -- | -- | -- |"
+    assert lines[5] == "| -- | --: | --: | --: | --: | --: | --: | --: |"
 
 
 # --- Settle, from the database ---
@@ -343,10 +344,10 @@ def test_settle_query_reads_the_week_from_the_database(collector_url, analyst_ur
 
 # --- storage ---
 @pytest.mark.parametrize(("size", "unit", "precision", "expected"), [
-    (1_000_000_000, "k", 0, "1000000"),
-    (1_000_000_000, "M", 0, "1000"),
+    (1_000_000_000, "k", 0, "1,000,000"),
+    (1_000_000_000, "M", 0, "1,000"),
     (1_000_000_000, "G", 0, "1"),
-    (1_000, "k", 2, "1.00"),
+    (1_000_000, "k", 2, "1,000.00"),
     (5_000_000, "M", 2, "5.00"),
 ])
 def test_fmt_storage_gives_correct_precision_and_unit(size, unit, precision, expected):
@@ -376,19 +377,17 @@ TOTAL_STORAGE = sum((s.total_bytes for s in STORAGE)) + 7200000
 def test_storage_summary_shows_table_and_storage_estimate():
     lines = report.storage_report_summary(TOTAL_STORAGE, STORAGE, (WEEK_START, WEEK_END)).splitlines()
 
-    assert lines[0] == "## Storage"
-    assert lines[2] == "14 Dec to 20 Dec"
+    assert lines[0] == "## Storage, 14 Dec to 20 Dec"
+    assert lines[2] == "**9.20 MB of 1 GB used (0.9%).** At this week's rate, 61.20 MB in a year."
     assert lines[4] == "| Table | Total rows | Rows this week | Total size / kB | Size this week / kB |"
-    assert lines[5] == "| -- | -- | -- | -- | -- |"
+    assert lines[5] == "| -- | --: | --: | --: | --: |"
     assert lines[6:11] == [
         "| 1 | 500 | 250 | 200 | 100 |",
-        "| 2 | 1000 | 500 | 400 | 200 |",
-        "| 3 | 1500 | 750 | 600 | 300 |",
-        "| 4 | 2000 | 1000 | 800 | 400 |",
-        "| Total | 5000 | 2500 | 2000 | 1000 |",
+        "| 2 | 1,000 | 500 | 400 | 200 |",
+        "| 3 | 1,500 | 750 | 600 | 300 |",
+        "| 4 | 2,000 | 1,000 | 800 | 400 |",
+        "| Total | 5,000 | 2,500 | 2,000 | 1,000 |",
     ]
-    assert lines[12] == "9.20 MB of 1 GB used."
-    assert lines[14] == "Estimated size in a year at this week's rate: 61.20 MB."
 
 
 def test_table_without_values_shows_na_and_totals_ignores_them():
@@ -404,7 +403,7 @@ def test_table_without_values_shows_na_and_totals_ignores_them():
 
     assert lines[10:12] == [
         "| test | N/A | N/A | 50 | N/A |",
-        "| Total | 5000 | 2500 | 2050 | 1000 |",
+        "| Total | 5,000 | 2,500 | 2,050 | 1,000 |",
     ]
 
 def test_no_table_with_values():
@@ -417,11 +416,11 @@ def test_no_table_with_values():
     )]
     lines = report.storage_report_summary(7_200_000, storage, (WEEK_START, WEEK_END)).splitlines()
 
+    assert lines[2] == "**7.20 MB of 1 GB used (0.7%).** At this week's rate, 7.20 MB in a year."
     assert lines[6:8] == [
         "| test | N/A | N/A | 50 | N/A |",
         "| Total | 0 | 0 | 50 | 0 |",
     ]
-    assert lines[11] == "Estimated size in a year at this week's rate: 7.20 MB."
 
 
 # --- Storage, from the database ---
@@ -541,14 +540,13 @@ def test_report_covers_the_right_weeks(now, collector_url, analyst_url, tmp_path
 
     lines = path.read_text(encoding="utf-8").splitlines()
 
-    # each section's heading, with the dates two lines below it
-    assert [(line, lines[n + 2]) for n, line in enumerate(lines) if line.startswith("## ")] == [
-        ("## Forecast collection", "14 Dec to 20 Dec"),
-        ("## Actuals and final forecasts", "07 Dec to 13 Dec"),
-        ("## Storage", "14 Dec to 20 Dec"),
-    ]
+    assert "## Forecast collection, 14 Dec to 20 Dec" in lines
+    assert "## Actuals and final forecasts, 07 Dec to 13 Dec" in lines
+    assert "## Storage, 14 Dec to 20 Dec" in lines
+
     # the storage rows are counted for the same week as its heading
     assert any(line.startswith("| forecast_snapshot | 293 | 291 |") for line in lines)
+
 
 def test_unreachable_database_summary(tmp_path, monkeypatch):
     path = tmp_path / "summary.md"

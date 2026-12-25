@@ -79,13 +79,13 @@ COLLECT_LABELS = {
     "snapshots": None,
     "count_missing_half_hours": "Half-hours without a snapshot",
     "biggest_gap": None,
-    "manual": None,
-    "schedule": None,
-    "cron_job": "cron-job.org",
-    "complete": "Snapshots with 96+ forecasts",
-    "ended_early": "Snapshots with 84-95 forecasts",
-    "ended_too_early": "Snapshots with 1-83 forecasts",
-    "with_no_slots": "Snapshots with no forecasts",
+    "manual": "Started by hand",
+    "schedule": "Started by GitHub's schedule",
+    "cron_job": "Started by cron-job.org",
+    "complete": "Complete (96+ forecasts)",
+    "ended_early": "Ended early (84–95)",
+    "ended_too_early": "Ended too early (1–83)",
+    "with_no_slots": "Empty",
     "longest_early_ending": None,
 }
 
@@ -168,12 +168,12 @@ class SettleReport(BaseModel):
 
 
 SETTLE_LABELS = {
-    "actuals": None,
-    "forecasts": None,
-    "revised_slots": None,
+    "actuals": "Half-hours with an actual",
+    "forecasts": "Half-hours with a final forecast",
+    "revised_slots": "Half-hours revised",
     "revisions": None,
     "longest_to_last_revision": "Longest time to last revision",
-    "biggest_change": "Biggest change in an actual (gCO₂/kWh)"
+    "biggest_change": "Biggest change in an actual (gCO₂/kWh)",
 }
 
 
@@ -244,15 +244,17 @@ def table_head(dates: list[date], item: str = 'Item', total: str = 'Total') -> s
     """Creates the table header in markdown. `item` and `total` are the labels
     of the first two columns. The rest are weekdays, e.g., 'Mon'."""
     return (f"| {' | '.join([item, total, *[WEEKDAYS_SHORT[d.weekday()] for d in dates]])} |\n"
-            f"|{' -- |' * (len(dates) + 2)}")
+            f"| -- |{' --: |' * (len(dates) + 1)}")
 
 
-def fmt_value(value: int | timedelta | None) -> str:
+def fmt_value(value: str | int | timedelta | None) -> str:
     """One cell of the table."""
     if value is None:
         return "N/A"
     if isinstance(value, timedelta):
         return fmt_duration(value)
+    if isinstance(value, int):
+        return f"{value:,}"
     return str(value)
 
 
@@ -276,8 +278,9 @@ def report_to_line(rows: list[CollectReport] | list[SettleReport], field: str, l
 def collect_report_summary(rows: list[CollectReport]) -> str:
     """The snapshot collection section of the report.
     """
-    lines = ["## Forecast collection", "",
-             f"{rows[0].day:%d %b} to {rows[-1].day:%d %b}", ""]
+    missing = sum(r.count_missing_half_hours for r in rows)
+    lines = [f"## Forecast collection, {rows[0].day:%d %b} to {rows[-1].day:%d %b}", "",
+             f"**{missing} of {48 * len(rows)} half-hours without a snapshot.**", ""]
 
     lines += [table_head([r.day for r in rows], total="Total/Max")]
 
@@ -295,8 +298,12 @@ def collect_report_summary(rows: list[CollectReport]) -> str:
 
 def settle_report_summary(rows: list[SettleReport]) -> str:
     """The actuals and final forecasts section of the report."""
-    lines = ["## Actuals and final forecasts", "",
-             f"{rows[0].day:%d %b} to {rows[-1].day:%d %b}", ""]
+    actuals = sum(r.actuals for r in rows)
+    revised = sum(r.revised_slots for r in rows)
+    biggest_change = max(r.biggest_change for r in rows)
+    revised_text = f"{revised} were revised by at most {biggest_change} gCO₂/kWh" if revised else "none were revised"
+    lines = [f"## Actuals and final forecasts, {rows[0].day:%d %b} to {rows[-1].day:%d %b}", "",
+             f"**{actuals} of {48 * len(rows)} half-hours have an actual; {revised_text}.**", ""]
 
     lines += [table_head([r.day for r in rows], total="Total/Max")]
 
@@ -307,14 +314,14 @@ def settle_report_summary(rows: list[SettleReport]) -> str:
     for row in rows:
         missing_actuals += row.missing_actuals
     if missing_actuals:
-        lines += ["", "Slots without an actual value:", "",
+        lines += ["", "Half-hours without an actual value:", "",
             ranges_as_markdown(group_halfhours(missing_actuals))]
 
     missing_forecasts = []
     for row in rows:
         missing_forecasts += row.missing_forecasts
     if missing_forecasts:
-        lines += ["", "Slots with an actual value but no forecast value:", "",
+        lines += ["", "Half-hours with an actual value but no forecast value:", "",
             ranges_as_markdown(group_halfhours(missing_forecasts)),]
 
     return "\n".join(lines)
@@ -331,37 +338,35 @@ def fmt_storage(size: int | None, unit: Literal["k", "M", "G"], precision: int =
     """Format bytes into `unit`B."""
     if size is None:
         return "N/A"
-    return f"{size * STORAGE_UNIT_FACTORS[unit]:.{precision}f}"
+    return f"{size * STORAGE_UNIT_FACTORS[unit]:,.{precision}f}"
 
 
 def storage_report_summary(total_storage: int, rows: list[StorageReport], dates: tuple[datetime, datetime]) -> str:
     """The storage section of the report."""
-    lines = ["## Storage", "",
-             f"{dates[0]:%d %b} to {dates[-1] - HALF_HOUR:%d %b}", ""]
-
-    lines += ["| Table | Total rows | Rows this week | Total size / kB | Size this week / kB |",
-              f"|{' -- |' * 5}"]
+    table = ["| Table | Total rows | Rows this week | Total size / kB | Size this week / kB |",
+             f"| -- |{' --: |' * 4}"]
 
     totals = [0] * 4
-    for table in rows:
-        values = [getattr(table, field) for field in StorageReport.model_fields]
-        row = values[:3]
+    for row in rows:
+        values = [getattr(row, field) for field in StorageReport.model_fields]
+        counts = values[:3]
         size = values[3:]
-        lines += [
-            f"| {' | '.join([fmt_value(v) for v in row] + [fmt_storage(v, 'k') for v in size])} |",
+        table += [
+            f"| {' | '.join([fmt_value(v) for v in counts] + [fmt_storage(v, 'k') for v in size])} |",
         ]
 
         totals = [t + v if v is not None else t for t, v in zip(totals, values[1:])]
 
-    lines+= [
+    table += [
         f"| Total | {' | '.join([fmt_value(v) for v in totals[:2]] + [fmt_storage(v, 'k') for v in totals[2:]])} |"
     ]
 
     weekly_storage = totals[-1]
     in_a_year = total_storage + weekly_storage * 52
-    lines += ["", f"{fmt_storage(total_storage, 'M', 2)} MB of 1 GB used.", "",
-              f"Estimated size in a year at this week's rate: {fmt_storage(in_a_year, 'M', 2)} MB."]
-    return "\n".join(lines)
+    lines = [f"## Storage, {dates[0]:%d %b} to {dates[-1] - HALF_HOUR:%d %b}", "",
+             f"**{fmt_storage(total_storage, 'M', 2)} MB of 1 GB used ({total_storage / 1e9:.1%}).** "
+             f"At this week's rate, {fmt_storage(in_a_year, 'M', 2)} MB in a year.", ""]
+    return "\n".join(lines + table)
 
 
 Row = TypeVar("Row", bound=BaseModel)
