@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import psycopg
 from psycopg.rows import class_row
+import pytest
 
 import report
 from helpers import HALF_HOUR
@@ -337,3 +338,185 @@ def test_settle_query_reads_the_week_from_the_database(collector_url, analyst_ur
         rows = cur.execute(report.SETTLE_REPORT_QUERY, {"start": SETTLE_START, "end": SETTLE_END}).fetchall()
 
     assert rows == BAD_SETTLE_WEEK
+
+
+# --- storage ---
+@pytest.mark.parametrize(("size", "unit", "precision", "expected"), [
+    (1_000_000_000, "k", 0, "1000000"),
+    (1_000_000_000, "M", 0, "1000"),
+    (1_000_000_000, "G", 0, "1"),
+    (1_000, "k", 2, "1.00"),
+    (5_000_000, "M", 2, "5.00"),
+])
+def test_fmt_storage_gives_correct_precision_and_unit(size, unit, precision, expected):
+    assert report.fmt_storage(size, unit, precision) == expected
+
+
+def storage_table(table_name, factor=1) -> report.StorageReport:
+    """One table of the storage report. Row and size stats are multiplied by `factor`."""
+    total_rows = 500 * factor
+    week_rows = 250 * factor
+    total_bytes = 200_000 * factor
+    week_bytes = 100_000 * factor
+
+    return report.StorageReport(
+        table_name=table_name,
+        total_rows=total_rows,
+        week_rows=week_rows,
+        total_bytes=total_bytes,
+        week_bytes=week_bytes
+    )
+
+
+STORAGE = [storage_table(str(i), i) for i in range(1, 5)]
+TOTAL_STORAGE = sum((s.total_bytes for s in STORAGE)) + 7200000
+
+
+def test_storage_summary_shows_table_and_storage_estimate():
+    lines = report.storage_report_summary(TOTAL_STORAGE, STORAGE, (WEEK_START, WEEK_END - HALF_HOUR)).splitlines()
+
+    assert lines[0] == "## Storage"
+    assert lines[2] == "14 Dec to 20 Dec"
+    assert lines[4] == "| Table | Total rows | Rows this week | Total size / kB | Size this week / kB |"
+    assert lines[5] == "| -- | -- | -- | -- | -- |"
+    assert lines[6:11] == [
+        "| 1 | 500 | 250 | 200 | 100 |",
+        "| 2 | 1000 | 500 | 400 | 200 |",
+        "| 3 | 1500 | 750 | 600 | 300 |",
+        "| 4 | 2000 | 1000 | 800 | 400 |",
+        "| Total | 5000 | 2500 | 2000 | 1000 |",
+    ]
+    assert lines[12] == "9.20 MB of 1 GB used."
+    assert lines[14] == "Estimated size in a year at this week's rate: 61.20 MB."
+
+
+def test_table_without_values_shows_na_and_totals_ignores_them():
+    storage = STORAGE + [
+        report.StorageReport(
+            table_name="test",
+            total_rows=None,
+            week_rows=None,
+            total_bytes=50000,
+            week_bytes=None,
+    )]
+    lines = report.storage_report_summary(TOTAL_STORAGE, storage, (WEEK_START, WEEK_END - HALF_HOUR)).splitlines()
+
+    assert lines[10:12] == [
+        "| test | N/A | N/A | 50 | N/A |",
+        "| Total | 5000 | 2500 | 2050 | 1000 |",
+    ]
+
+def test_no_table_with_values():
+    storage = [report.StorageReport(
+        table_name="test",
+        total_rows=None,
+        week_rows=None,
+        total_bytes=50000,
+        week_bytes=None,
+    )]
+    lines = report.storage_report_summary(7_200_000, storage, (WEEK_START, WEEK_END - HALF_HOUR)).splitlines()
+
+    assert lines[6:8] == [
+        "| test | N/A | N/A | 50 | N/A |",
+        "| Total | 0 | 0 | 50 | 0 |",
+    ]
+    assert lines[11] == "Estimated size in a year at this week's rate: 7.20 MB."
+
+
+# --- Storage, from the database ---
+
+# (fetched_at, slot_count): 5 snapshots with 378 forecasts, of which 3 with 186 are in the week
+STORAGE_SNAPSHOTS = [
+    (WEEK_START - timedelta(minutes=1), 96),    # just before the week
+    (WEEK_START, 96),                           # the first moment that counts
+    (WEEK_START + timedelta(days=3), 90),
+    (WEEK_END - timedelta(minutes=1), 0),       # empty: a raw body, but no forecasts
+    (WEEK_END, 96),                             # the first moment that doesn't count
+]
+
+# (fetched_at, slots): 100 rows, of which 60 are in the week
+STORAGE_SETTLED = [
+    (WEEK_START - timedelta(minutes=1), 30),
+    (WEEK_START, 40),
+    (WEEK_END - timedelta(minutes=1), 20),
+    (WEEK_END, 10),
+]
+
+
+def fill_storage(
+    collector_url: str, snapshots: list[tuple[datetime, int]], settled: list[tuple[datetime, int]]
+) -> None:
+    """Store snapshots, each with its raw body and `slot_count` forecasts, and settled slots.
+
+    Each settle fetch stores the `slots` half-hours that ended before the week, so counting settled
+    slots by `slot_start` instead of `fetched_at` finds none in the week.
+    """
+    with psycopg.connect(collector_url) as conn, conn.cursor() as cur:
+        cur.executemany(
+            """
+            WITH snapshot AS (
+                INSERT INTO forecast_snapshot (fetched_at, runner, triggered_by, slot_count, first_slot)
+                VALUES (%(fetched_at)s, 'test', 'manual', %(slot_count)s, %(first_slot)s)
+                RETURNING snapshot_id
+            ),
+            raw AS (
+                INSERT INTO forecast_raw (snapshot_id, body)
+                SELECT snapshot_id, '{"data": []}' FROM snapshot
+            )
+            INSERT INTO forecast_value (snapshot_id, slot_start, forecast)
+            SELECT snapshot_id, %(first_slot)s::timestamptz + n * interval '30 minutes', 150
+            FROM snapshot
+            CROSS JOIN generate_series(0, %(slot_count)s - 1) AS n
+            """,
+            [
+                {"fetched_at": fetched_at, "slot_count": slot_count, "first_slot": WEEK_START if slot_count else None}
+                for fetched_at, slot_count in snapshots
+            ],
+        )
+        cur.executemany(
+            "INSERT INTO settled_slot (slot_start, fetched_at, actual, final_forecast) VALUES (%s, %s, 100, 110)",
+            [
+                (WEEK_START - HALF_HOUR * n, fetched_at)
+                for fetched_at, slots in settled
+                for n in range(1, slots + 1)
+            ],
+        )
+
+
+def test_storage_query_counts_rows_and_measures_sizes(collector_url, analyst_url):
+    fill_storage(collector_url, STORAGE_SNAPSHOTS, STORAGE_SETTLED)
+    counts = {                          # total rows, rows in the week
+        "forecast_snapshot": (5, 3),
+        "forecast_raw": (5, 3),
+        "forecast_value": (378, 186),
+        "settled_slot": (100, 60),
+    }
+
+    with psycopg.connect(analyst_url) as conn, conn.cursor(row_factory=class_row(report.StorageReport)) as cur:
+        rows = cur.execute(report.STORAGE_REPORT_QUERY, {"start": WEEK_START, "end": WEEK_END}).fetchall()
+        # sizes depend on Postgres, so get them instead of writing them here
+        sizes: dict[str, int] = dict(conn.execute(
+            "SELECT t, pg_total_relation_size(t::regclass) FROM unnest(%s::text[]) AS t", [list(counts)]
+        ).fetchall())
+
+    assert {row.table_name: row for row in rows} == {
+        table: report.StorageReport(
+            table_name=table,
+            total_rows=total,
+            week_rows=week,
+            total_bytes=sizes[table],
+            week_bytes=sizes[table] * week // total,
+        )
+        for table, (total, week) in counts.items()
+    }
+    # biggest table first
+    assert [row.total_bytes for row in rows] == sorted(sizes.values(), reverse=True)
+
+
+def test_storage_query_on_empty_tables(analyst_url):
+    with psycopg.connect(analyst_url) as conn, conn.cursor(row_factory=class_row(report.StorageReport)) as cur:
+        rows = cur.execute(report.STORAGE_REPORT_QUERY, {"start": WEEK_START, "end": WEEK_END}).fetchall()
+
+    assert len(rows) == 4
+    # no rows to share the size between, so the week's size is unknown rather than 0
+    assert {(row.total_rows, row.week_rows, row.week_bytes) for row in rows} == {(0, 0, None)}

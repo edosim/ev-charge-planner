@@ -3,6 +3,7 @@ actuals and final forecasts of the week before last, which settle has finished w
 """
 
 from datetime import date, datetime, timedelta
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -163,6 +164,63 @@ SETTLE_LABELS = {
 }
 
 
+# --- Storage estimate ---
+STORAGE_REPORT_QUERY = """
+WITH added AS (
+  SELECT 'forecast_snapshot' AS table_name,
+         COUNT(*) AS total_rows,
+         COUNT(*) FILTER (WHERE fetched_at >= %(start)s::timestamptz
+                            AND fetched_at < %(end)s::timestamptz) AS week_rows
+  FROM forecast_snapshot
+  UNION ALL
+  SELECT 'forecast_raw',    -- one row per snapshot
+         COUNT(*),
+         COUNT(*) FILTER (WHERE fetched_at >= %(start)s::timestamptz
+                            AND fetched_at < %(end)s::timestamptz)
+  FROM forecast_snapshot
+  UNION ALL
+  SELECT 'forecast_value',  -- slot_count rows per snapshot
+         COALESCE(SUM(slot_count), 0),
+         COALESCE(SUM(slot_count) FILTER (WHERE fetched_at >= %(start)s::timestamptz
+                                            AND fetched_at < %(end)s::timestamptz), 0)
+  FROM forecast_snapshot
+  UNION ALL
+  SELECT 'settled_slot',
+         COUNT(*),
+         COUNT(*) FILTER (WHERE fetched_at >= %(start)s::timestamptz
+                            AND fetched_at < %(end)s::timestamptz)
+  FROM settled_slot
+)
+SELECT
+  c.relname AS table_name,
+  a.total_rows,
+  a.week_rows,
+  pg_total_relation_size(c.oid) AS total_bytes,
+  -- the week's share of the table's size
+  pg_total_relation_size(c.oid) * a.week_rows / NULLIF(a.total_rows, 0) AS week_bytes
+FROM pg_class c
+LEFT JOIN added a ON a.table_name = c.relname
+WHERE c.relkind = 'r'
+  AND c.relnamespace = 'public'::regnamespace
+  AND c.relname <> 'schema_migrations'  -- small and only grows with a migration
+ORDER BY total_bytes DESC;
+"""
+
+STORAGE_TOTAL_QUERY = """
+SELECT pg_database_size(current_database()) AS database_bytes;
+"""
+
+class StorageReport(BaseModel):
+    """One row of STORAGE_REPORT_QUERY"""
+
+    model_config = ConfigDict(frozen=True)
+
+    table_name: str                 # name of table
+    total_rows: int | None          # total number of rows
+    week_rows: int | None           # number of rows in time period
+    total_bytes: int                # bytes of whole table
+    week_bytes: int | None          # estimated size gain of table
+
 # --- Report ---
 # Rows whose first column is the week's maximum; every other row is added up.
 MAX_FIELDS = {"biggest_gap", "longest_early_ending", "longest_to_last_revision", "biggest_change"}
@@ -245,4 +303,48 @@ def settle_report_summary(rows: list[SettleReport]) -> str:
         lines += ["", "Slots with an actual value but no forecast value:", "",
             ranges_as_markdown(group_halfhours(missing_forecasts)),]
 
+    return "\n".join(lines)
+
+
+STORAGE_UNIT_FACTORS = {
+    "k": 1e-3,
+    "M": 1e-6,
+    "G": 1e-9,
+}
+
+
+def fmt_storage(size: int | None, unit: Literal["k", "M", "G"], precision: int = 0) -> str:
+    """Format bytes into `unit`B."""
+    if size is None:
+        return "N/A"
+    return f"{size * STORAGE_UNIT_FACTORS[unit]:.{precision}f}"
+
+
+def storage_report_summary(total_storage: int, rows: list[StorageReport], dates: tuple[datetime, datetime]) -> str:
+    """The storage section of the report."""
+    lines = ["## Storage", "",
+             f"{dates[0]:%d %b} to {dates[-1]:%d %b}", ""]
+
+    lines += ["| Table | Total rows | Rows this week | Total size / kB | Size this week / kB |",
+              f"|{' -- |' * 5}"]
+
+    totals = [0] * 4
+    for table in rows:
+        values = [getattr(table, field) for field in StorageReport.model_fields]
+        row = values[:3]
+        size = values[3:]
+        lines += [
+            f"| {' | '.join([fmt_value(v) for v in row] + [fmt_storage(v, 'k') for v in size])} |",
+        ]
+
+        totals = [t + v if v is not None else t for t, v in zip(totals, values[1:])]
+
+    lines+= [
+        f"| Total | {' | '.join([fmt_value(v) for v in totals[:2]] + [fmt_storage(v, 'k') for v in totals[2:]])} |"
+    ]
+
+    weekly_storage = totals[-1]
+    in_a_year = total_storage + weekly_storage * 52
+    lines += ["", f"{fmt_storage(total_storage, 'M', 2)} MB of 1 GB used.", "",
+              f"Estimated size in a year at this week's rate: {fmt_storage(in_a_year, 'M', 2)} MB."]
     return "\n".join(lines)
