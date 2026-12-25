@@ -9,6 +9,7 @@ Schema, roles and migrations for the [forecast collector](../collector/README.md
 | `001_init.sql` | Creates `forecast_snapshot`, `forecast_value`, `settled_slot` and the `settled_latest` view, with keys, foreign keys and `CHECK` constraints |
 | `002_grants.sql` | Grants each role its access, plus default privileges so future tables are readable too |
 | `003_forecast_raw.sql` | Adds `forecast_raw` for raw response bodies, and a `CHECK` that a snapshot has a `first_slot` exactly when it has slots |
+| `004_snapshot_trigger.sql` | Adds `triggered_by` to `forecast_snapshot`: what started each run |
 
 `migrate.py` applies them in order, once each:
 
@@ -22,7 +23,7 @@ Schema, roles and migrations for the [forecast collector](../collector/README.md
 | --- | --- | --- |
 | `neondb_owner` | `migrate.py` | Own and create tables and views |
 | `collector` | `collect.py forecast` and `settle` | Read and insert; never update or delete |
-| `analyst` | `collect.py health`, ad-hoc queries | Read everything |
+| `analyst` | `collect.py health` and `report`, ad-hoc queries | Read everything |
 | `analysis_runner` | The planned realistic-savings analysis | Read everything |
 
 ## Applying migrations

@@ -1,0 +1,32 @@
+name: Weekly report
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000   # bytes per second
+          GIT_HTTP_LOW_SPEED_TIME: 30      # seconds below that before giving up
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: collector/requirements.txt
+      - run: pip install -r collector/requirements.txt
+      - run: python collector/collect.py report
+        env:
+          DATABASE_URL: ${{ secrets.ANALYST_DATABASE_URL }}
