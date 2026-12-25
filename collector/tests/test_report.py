@@ -1,3 +1,8 @@
+"""Tests for report.py: the tables and lists of each section, and the queries behind them.
+
+Tests that use `collector_url` need the local Postgres (see conftest.py) and are skipped without it.
+"""
+
 from datetime import date, datetime, timedelta, timezone
 
 import psycopg
@@ -39,10 +44,10 @@ def half_hours(day, *numbers):
     return [datetime(2026, 12, day, tzinfo=timezone.utc) + HALF_HOUR * n for n in numbers]
 
 
-GOOD_WEEK = [collect_day(date(2026, 12, d)) for d in range(14, 21)]
+GOOD_COLLECT_WEEK = [collect_day(date(2026, 12, d)) for d in range(14, 21)]
 
 # Every day is different, so a mix-up between days shows
-BAD_WEEK = [
+BAD_COLLECT_WEEK = [
     # the last snapshot before this week was at 22:07 on Sunday
     collect_day(date(2026, 12, 14), biggest_gap=timedelta(hours=2)),
     collect_day(date(2026, 12, 15), missing=half_hours(15, 36, 47), schedule=1, ended_early=5,
@@ -62,11 +67,12 @@ BAD_WEEK = [
 
 
 def test_collect_table_shows_every_row():
-    lines = report.collect_report_summary(BAD_WEEK).splitlines()
+    lines = report.collect_report_summary(BAD_COLLECT_WEEK).splitlines()
 
     assert lines[0] == "## Forecast collection"
-    assert lines[2] == "| Item | Total/Max | Mon | Tue | Wed | Thu | Fri | Sat | Sun |"
-    assert lines[4:15] == [
+    assert lines[2] == "14 Dec to 20 Dec"
+    assert lines[4] == "| Item | Total/Max | Mon | Tue | Wed | Thu | Fri | Sat | Sun |"
+    assert lines[6:17] == [
         "| Snapshots | 291 | 48 | 47 | 49 | 0 | 51 | 48 | 48 |",
         "| Half-hours without a snapshot | 51 | 0 | 2 | 1 | 48 | 0 | 0 | 0 |",
         "| Biggest gap | 24 h 30 min | 2 h 00 min | 1 h 00 min | 1 h 30 min | N/A | 24 h 30 min | 30 min | 30 min |",
@@ -80,10 +86,11 @@ def test_collect_table_shows_every_row():
         "| Longest early ending | 6 h 30 min | 0 min | 6 h 00 min | 1 h 00 min | N/A | 30 min | 6 h 30 min | N/A |",
     ]
 
-def test_collect_summary_lists_missing_half_hours_as_ranges():
-    lines = report.collect_report_summary(BAD_WEEK).splitlines()
 
-    assert lines[15:] == [
+def test_collect_summary_lists_missing_half_hours_as_ranges():
+    lines = report.collect_report_summary(BAD_COLLECT_WEEK).splitlines()
+
+    assert lines[17:] == [
         "",
         "Half-hours without a snapshot:",
         "",
@@ -94,23 +101,25 @@ def test_collect_summary_lists_missing_half_hours_as_ranges():
 
 
 def test_collect_summary_of_a_good_week_ends_with_the_table():
-    lines = report.collect_report_summary(GOOD_WEEK).splitlines()
+    lines = report.collect_report_summary(GOOD_COLLECT_WEEK).splitlines()
 
-    assert len(lines) == 15
+    assert len(lines) == 17
     assert lines[-1].startswith("| Longest early ending | 0 min |")
 
 
 def test_a_duration_missing_all_week_is_not_available():
-    no_forecasts = [day.model_copy(update={"longest_early_ending": None}) for day in GOOD_WEEK]
+    no_forecasts = [day.model_copy(update={"longest_early_ending": None}) for day in GOOD_COLLECT_WEEK]
 
     line = report.report_to_line(no_forecasts, "longest_early_ending")
     assert line == "| Longest early ending | N/A | N/A | N/A | N/A | N/A | N/A | N/A | N/A |"
 
-def test_collect_summary_picks_correct_weekday():
-    week = [collect_day(date(2026, 12, d)) for d in range(13, 20)]
+
+def test_collect_summary_picks_correct_weekday_and_number_of_days():
+    week = [collect_day(date(2026, 12, d)) for d in range(13, 19)]
     lines = report.collect_report_summary(week).splitlines()
 
-    assert lines[2] == "| Item | Total/Max | Sun | Mon | Tue | Wed | Thu | Fri | Sat |"
+    assert lines[4] == "| Item | Total/Max | Sun | Mon | Tue | Wed | Thu | Fri |"
+    assert lines[5] == "| -- | -- | -- | -- | -- | -- | -- | -- |"
 
 # --- Forecast collection, from the database ---
 
@@ -163,9 +172,168 @@ def fill_snapshots(collector_url, week):
 
 
 def test_collect_query_reads_the_week_from_the_database(collector_url, analyst_url):
-    fill_snapshots(collector_url, BAD_WEEK)
+    fill_snapshots(collector_url, BAD_COLLECT_WEEK)
 
     with psycopg.connect(analyst_url) as conn, conn.cursor(row_factory=class_row(report.CollectReport)) as cur:
         rows = cur.execute(report.COLLECT_REPORT_QUERY, {"start": WEEK_START, "end": WEEK_END}).fetchall()
 
-    assert rows == BAD_WEEK
+    assert rows == BAD_COLLECT_WEEK
+
+
+# -- Settle ---
+
+
+def settle_day(
+    day, *, missing_actuals=(), missing_forecasts=(),
+    revised_slots=0, revisions=0,
+    longest_to_last_revision=None, biggest_change=0
+):
+    """One day of the settle report. Without changes: 48 slots with actual and forecast, and no revisions.
+    """
+    actuals = 48 - len(missing_actuals)
+    forecasts = actuals - len(missing_forecasts)
+    return report.SettleReport(
+        day=day,
+        actuals=actuals,
+        forecasts=forecasts,
+        missing_actuals=missing_actuals,
+        missing_forecasts=missing_forecasts,
+        revised_slots=revised_slots,
+        revisions=revisions,
+        longest_to_last_revision=longest_to_last_revision,
+        biggest_change=biggest_change,
+    )
+
+
+GOOD_SETTLE_WEEK = [settle_day(date(2026, 12, d)) for d in range(7, 14)]
+
+# Every day different
+BAD_SETTLE_WEEK = [
+    # 1 revision per slot
+    settle_day(date(2026, 12, 7), revised_slots=29, revisions=29,
+               longest_to_last_revision=timedelta(hours=18, minutes=12),
+               biggest_change=7),
+    # more than 1 revision per slot
+    settle_day(date(2026, 12, 8), revised_slots=29, revisions=35,
+               longest_to_last_revision=timedelta(hours=6, minutes=10),
+               biggest_change=9),
+    # missing actuals
+    settle_day(date(2026, 12, 9), missing_actuals = half_hours(9, *range(36, 48))),
+    # missing actuals whole day
+    settle_day(date(2026, 12, 10), missing_actuals = half_hours(10, *range(48))),
+    # missing forecasts only
+    settle_day(date(2026, 12, 11), missing_forecasts = half_hours(11, 3, 4, 5)),
+    # missing actuals and forecast
+    settle_day(date(2026, 12, 12), missing_actuals = half_hours(12, 4), missing_forecasts = half_hours(12, 3)),
+    settle_day(date(2026, 12, 13)),
+]
+
+
+def test_settle_table_shows_every_row():
+    lines = report.settle_report_summary(BAD_SETTLE_WEEK).splitlines()
+
+    assert lines[0] == "## Actuals and final forecasts"
+    assert lines[2] == "07 Dec to 13 Dec"
+    assert lines[4] == "| Item | Total/Max | Mon | Tue | Wed | Thu | Fri | Sat | Sun |"
+    assert lines[6:12] == [
+        "| Actuals | 275 | 48 | 48 | 36 | 0 | 48 | 47 | 48 |",
+        "| Forecasts | 271 | 48 | 48 | 36 | 0 | 45 | 46 | 48 |",
+        "| Revised slots | 58 | 29 | 29 | 0 | 0 | 0 | 0 | 0 |",
+        "| Revisions | 64 | 29 | 35 | 0 | 0 | 0 | 0 | 0 |",
+        "| Longest time to last revision | 18 h 12 min | 18 h 12 min | 6 h 10 min | N/A | N/A | N/A | N/A | N/A |",
+        "| Biggest change in an actual (gCO₂/kWh) | 9 | 7 | 9 | 0 | 0 | 0 | 0 | 0 |",
+    ]
+
+
+def test_settle_summary_shows_missing_slots_as_ranges():
+    lines = report.settle_report_summary(BAD_SETTLE_WEEK).splitlines()
+
+    assert lines[12:] == [
+        "",
+        "Slots without an actual value:",
+        "",
+        "- 09 Dec 18:00 to 11 Dec 00:00 (60 half-hours)",
+        "- 12 Dec 02:00 to 12 Dec 02:30 (1 half-hour)",
+        "",
+        "Slots with an actual value but no forecast value:",
+        "",
+        "- 11 Dec 01:30 to 11 Dec 03:00 (3 half-hours)",
+        "- 12 Dec 01:30 to 12 Dec 02:00 (1 half-hour)"
+    ]
+
+
+def test_settle_summary_of_a_good_week_ends_with_the_table():
+    lines = report.settle_report_summary(GOOD_SETTLE_WEEK).splitlines()
+
+    assert len(lines) == 12
+    assert lines[-1].startswith("| Biggest change in an actual (gCO₂/kWh) | 0 |")
+
+
+def test_settle_summary_picks_correct_weekday_and_number_of_days():
+    week = [settle_day(date(2026, 12, d)) for d in range(13, 19)]
+    lines = report.settle_report_summary(week).splitlines()
+
+    assert lines[4] == "| Item | Total/Max | Sun | Mon | Tue | Wed | Thu | Fri |"
+    assert lines[5] == "| -- | -- | -- | -- | -- | -- | -- | -- |"
+
+
+# --- Settle, from the database ---
+
+SETTLE_START = datetime(2026, 12, 7, tzinfo=timezone.utc)
+SETTLE_END = SETTLE_START + timedelta(days=7)
+
+
+def fill_settled(collector_url: str, week: list[report.SettleReport]) -> None:
+    """Store the half-hours that `week` (a list of SettleReports) describes, and a revised half-hour on each side of it.
+
+    A day's first half-hour gets its biggest change and its longest time to the last revision, and each
+    later one a little less, so a query that doesn't take the maximum fails.
+    An actual that is revised twice goes up and back down, so comparing only its first and last versions fails too.
+    A revised half-hour first has no final forecast, so only its latest version matches the report.
+    """
+    def versions(
+            slot_start: datetime, revisions: int, change: int, last_after: timedelta,
+            final_forecast: int | None = 110
+    ) -> list[tuple[datetime, datetime, int, int | None]]:
+        # versions are an hour apart; `last_after` is the time from the half-hour's start to the last one
+        first_fetch = slot_start + last_after - timedelta(hours=revisions)
+        return [
+            (slot_start, first_fetch + timedelta(hours=n), 100 + change * (n % 2),
+             final_forecast if n == revisions else None)
+            for n in range(revisions + 1)
+        ]
+
+    # bigger and later than anything in the week, so they show if the query lets them in
+    rows = versions(SETTLE_START - HALF_HOUR, 1, 50, timedelta(days=5))
+    rows += versions(SETTLE_END, 1, 50, timedelta(days=5))
+    for day in week:
+        midnight = datetime(day.day.year, day.day.month, day.day.day, tzinfo=timezone.utc)
+        settled = [t for t in (midnight + HALF_HOUR * n for n in range(48)) if t not in day.missing_actuals]
+        longest = day.longest_to_last_revision or timedelta(days=1)
+        for n, slot_start in enumerate(settled):
+            # share the day's revisions out over its first `revised_slots` half-hours
+            revisions = len(range(n, day.revisions, day.revised_slots)) if n < day.revised_slots else 0
+            rows += versions(
+                slot_start, revisions,
+                change=max(day.biggest_change - n, 0),
+                last_after=longest - timedelta(minutes=n),
+                final_forecast=None if slot_start in day.missing_forecasts else 110,
+            )
+
+    with psycopg.connect(collector_url) as conn:
+        conn.execute(
+            """
+            INSERT INTO settled_slot (slot_start, fetched_at, actual, final_forecast)
+            SELECT * FROM unnest(%s::timestamptz[], %s::timestamptz[], %s::smallint[], %s::smallint[])
+            """,
+            [list(column) for column in zip(*rows)],
+        )
+
+
+def test_settle_query_reads_the_week_from_the_database(collector_url, analyst_url):
+    fill_settled(collector_url, BAD_SETTLE_WEEK)
+
+    with psycopg.connect(analyst_url) as conn, conn.cursor(row_factory=class_row(report.SettleReport)) as cur:
+        rows = cur.execute(report.SETTLE_REPORT_QUERY, {"start": SETTLE_START, "end": SETTLE_END}).fetchall()
+
+    assert rows == BAD_SETTLE_WEEK
