@@ -384,7 +384,7 @@ def report(
     """Write the weekly report for the last full week before `now`. Returns the exit code.
 
     The actuals section covers the week before that one."""
-    
+
     checked_at = now or datetime.now(timezone.utc)
     week_end = (checked_at - timedelta(days=checked_at.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
     week_start = settle_end = week_end - timedelta(days=7)
