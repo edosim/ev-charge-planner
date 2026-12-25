@@ -1,6 +1,7 @@
-"""Tests for report.py: the tables and lists of each section, and the queries behind them.
+"""Tests for report.py: each section's summary, the queries behind them, and the whole report.
 
-Tests that use `collector_url` need the local Postgres (see conftest.py) and are skipped without it.
+The `fill_…` functions store the data that a test expects the queries to report. Tests that use
+`collector_url` or `analyst_url` need the local Postgres (see conftest.py) and are skipped without it.
 """
 
 from datetime import date, datetime, timedelta, timezone
@@ -373,7 +374,7 @@ TOTAL_STORAGE = sum((s.total_bytes for s in STORAGE)) + 7200000
 
 
 def test_storage_summary_shows_table_and_storage_estimate():
-    lines = report.storage_report_summary(TOTAL_STORAGE, STORAGE, (WEEK_START, WEEK_END - HALF_HOUR)).splitlines()
+    lines = report.storage_report_summary(TOTAL_STORAGE, STORAGE, (WEEK_START, WEEK_END)).splitlines()
 
     assert lines[0] == "## Storage"
     assert lines[2] == "14 Dec to 20 Dec"
@@ -399,7 +400,7 @@ def test_table_without_values_shows_na_and_totals_ignores_them():
             total_bytes=50000,
             week_bytes=None,
     )]
-    lines = report.storage_report_summary(TOTAL_STORAGE, storage, (WEEK_START, WEEK_END - HALF_HOUR)).splitlines()
+    lines = report.storage_report_summary(TOTAL_STORAGE, storage, (WEEK_START, WEEK_END)).splitlines()
 
     assert lines[10:12] == [
         "| test | N/A | N/A | 50 | N/A |",
@@ -414,7 +415,7 @@ def test_no_table_with_values():
         total_bytes=50000,
         week_bytes=None,
     )]
-    lines = report.storage_report_summary(7_200_000, storage, (WEEK_START, WEEK_END - HALF_HOUR)).splitlines()
+    lines = report.storage_report_summary(7_200_000, storage, (WEEK_START, WEEK_END)).splitlines()
 
     assert lines[6:8] == [
         "| test | N/A | N/A | 50 | N/A |",
@@ -520,3 +521,66 @@ def test_storage_query_on_empty_tables(analyst_url):
     assert len(rows) == 4
     # no rows to share the size between, so the week's size is unknown rather than 0
     assert {(row.total_rows, row.week_rows, row.week_bytes) for row in rows} == {(0, 0, None)}
+
+
+# --- The whole report, from the database ---
+
+@pytest.mark.parametrize("now", [
+    WEEK_END,                                                       # Monday 00:00
+    WEEK_END + timedelta(hours=10),
+    WEEK_END + timedelta(days=6, hours=23, minutes=59, seconds=59)  # Sunday 23:59:59
+])
+def test_report_covers_the_right_weeks(now, collector_url, analyst_url, tmp_path, monkeypatch):
+    fill_snapshots(collector_url, BAD_COLLECT_WEEK)
+    fill_settled(collector_url, BAD_SETTLE_WEEK)
+
+    path = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
+
+    assert report.report(analyst_url, now=now, sleep=lambda s: None) == 0
+
+    lines = path.read_text(encoding="utf-8").splitlines()
+
+    # each section's heading, with the dates two lines below it
+    assert [(line, lines[n + 2]) for n, line in enumerate(lines) if line.startswith("## ")] == [
+        ("## Forecast collection", "14 Dec to 20 Dec"),
+        ("## Actuals and final forecasts", "07 Dec to 13 Dec"),
+        ("## Storage", "14 Dec to 20 Dec"),
+    ]
+    # the storage rows are counted for the same week as its heading
+    assert any(line.startswith("| forecast_snapshot | 293 | 291 |") for line in lines)
+
+def test_unreachable_database_summary(tmp_path, monkeypatch):
+    path = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
+
+    with pytest.raises(psycopg.OperationalError, match="invalid.invalid"):
+        report.report("host=invalid.invalid", now=WEEK_END, sleep=lambda s: None)
+
+    text = path.read_text(encoding="utf-8")
+    assert "❌ Weekly report not completed" in text
+    assert "invalid.invalid" not in text
+
+
+def test_summary_mentions_a_retry(collector_url, analyst_url, tmp_path, monkeypatch):
+    fill_snapshots(collector_url, BAD_COLLECT_WEEK)
+    fill_settled(collector_url, BAD_SETTLE_WEEK)
+
+    path = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
+
+    real_connect = psycopg.connect
+    calls = []
+
+    def connect_on_second_try(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise psycopg.OperationalError("failed to resolve host 'db-host.invalid'")
+        return real_connect(*args, **kwargs)
+
+    monkeypatch.setattr(psycopg, "connect", connect_on_second_try)
+
+    assert report.report(analyst_url, now=WEEK_END, sleep=lambda s: None) == 0
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("# Weekly report")
+    assert text.endswith("Retried once: Database read failed (OperationalError).\n")

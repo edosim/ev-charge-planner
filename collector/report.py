@@ -1,13 +1,26 @@
-"""The weekly report: a Markdown summary of the last week's forecast collection, and of the
-actuals and final forecasts of the week before last, which settle has finished with by then.
+"""The weekly report: a Markdown summary of how forecast collection went, in three sections.
+
+- Forecast collection: the snapshots of the last full week.
+- Actuals and final forecasts: the week before that, which settle has finished with by then.
+- Storage: the size of the database, and how much the last full week added.
+
+Weeks run from Monday to Sunday, in UTC. The report only informs: it doesn't fail when data is
+missing, because the health check does the alerting.
 """
 
-from datetime import date, datetime, timedelta
-from typing import Literal
 
+from collections.abc import Callable
+from datetime import date, datetime, timedelta, timezone
+import time
+from typing import Literal, LiteralString, TypeVar
+
+import psycopg
+from psycopg.rows import class_row
 from pydantic import BaseModel, ConfigDict
 
-from summary import fmt_duration, group_halfhours, ranges_as_markdown
+from common import db_is_transient, with_retries
+from summary import (HALF_HOUR, failure_summary, fmt_duration, fmt_moment,
+                     group_halfhours, ranges_as_markdown, retry_note, write_summary)
 
 # --- Forecast collection report ---
 
@@ -221,6 +234,7 @@ class StorageReport(BaseModel):
     total_bytes: int                # bytes of whole table
     week_bytes: int | None          # estimated size gain of table
 
+
 # --- Report ---
 # Rows whose first column is the week's maximum; every other row is added up.
 MAX_FIELDS = {"biggest_gap", "longest_early_ending", "longest_to_last_revision", "biggest_change"}
@@ -323,7 +337,7 @@ def fmt_storage(size: int | None, unit: Literal["k", "M", "G"], precision: int =
 def storage_report_summary(total_storage: int, rows: list[StorageReport], dates: tuple[datetime, datetime]) -> str:
     """The storage section of the report."""
     lines = ["## Storage", "",
-             f"{dates[0]:%d %b} to {dates[-1]:%d %b}", ""]
+             f"{dates[0]:%d %b} to {dates[-1] - HALF_HOUR:%d %b}", ""]
 
     lines += ["| Table | Total rows | Rows this week | Total size / kB | Size this week / kB |",
               f"|{' -- |' * 5}"]
@@ -348,3 +362,60 @@ def storage_report_summary(total_storage: int, rows: list[StorageReport], dates:
     lines += ["", f"{fmt_storage(total_storage, 'M', 2)} MB of 1 GB used.", "",
               f"Estimated size in a year at this week's rate: {fmt_storage(in_a_year, 'M', 2)} MB."]
     return "\n".join(lines)
+
+
+Row = TypeVar("Row", bound=BaseModel)
+
+
+def read_rows(
+    conn: psycopg.Connection, query: LiteralString, model: type[Row], start: datetime, end: datetime
+) -> list[Row]:
+    """Run one of the report's queries for `start` up to, but not including, `end`."""
+    with conn.cursor(row_factory=class_row(model)) as cur:
+        return cur.execute(query, {"start": start, "end": end}).fetchall()
+
+
+def report(
+    database_url: str,
+    *,
+    now: datetime | None = None,
+    sleep: Callable[[float], None] = time.sleep
+) -> int:
+    """Write the weekly report for the last full week before `now`. Returns the exit code.
+
+    The actuals section covers the week before that one."""
+    
+    checked_at = now or datetime.now(timezone.utc)
+    week_end = (checked_at - timedelta(days=checked_at.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    week_start = settle_end = week_end - timedelta(days=7)
+    settle_start = settle_end - timedelta(days=7)
+
+    def read() -> tuple[list[CollectReport], list[SettleReport], list[StorageReport], int]:
+        with psycopg.connect(database_url, autocommit=True, connect_timeout=15) as conn:
+            collected = read_rows(conn, COLLECT_REPORT_QUERY, CollectReport, week_start, week_end)
+            settled = read_rows(conn, SETTLE_REPORT_QUERY, SettleReport, settle_start, settle_end)
+            storage = read_rows(conn, STORAGE_REPORT_QUERY, StorageReport, week_start, week_end)
+            total = conn.execute(STORAGE_TOTAL_QUERY).fetchone()
+        assert total is not None  # this query always returns one row
+        return collected, settled, storage, total[0]
+
+    run = f"Checked {fmt_moment(checked_at)}."
+    retried: list[str] = []
+
+    with failure_summary("Weekly report not completed", run, "The database read"):
+        collected, settled, storage, total = with_retries(
+            read, db_is_transient, "Database read", sleep, retried
+        )
+
+    lines = ["# Weekly report", "", run, ""]
+    lines += [
+        collect_report_summary(collected),
+        "\n",
+        settle_report_summary(settled),
+        "\n",
+        storage_report_summary(total, storage, (week_start, week_end))
+    ]
+    markdown = "\n".join(lines) + retry_note(retried)
+    print(markdown)
+    write_summary(markdown)
+    return 0
