@@ -17,22 +17,26 @@ The collector stores each forecast as it is published. Collection started on 15 
 | `forecast` | Every 30 min, at :07 and :37 | Fetches the 48-hour forecast (`/intensity/{now}/fw48h`) and stores it as one snapshot | `collector` |
 | `settle` | Daily at 03:17 | Fetches the last 7 days (`/intensity/{from}/{to}`) and stores actual values and final forecasts that are new or revised | `collector` |
 | `health` | Daily at 04:47 | Checks that snapshots and actuals are up to date, and fails if they aren't | `analyst` (read-only) |
+| `report` | Mondays at 05:17 | Summarises the last full week: snapshots, the actuals of the week before, and storage | `analyst` (read-only) |
 
-A fourth workflow, `keepalive.yml`, runs every Monday and re-enables all four workflows, because GitHub switches off scheduled workflows after 60 days without repository activity.
+A fifth workflow, `keepalive.yml`, runs every Monday and re-enables all five workflows, because GitHub switches off scheduled workflows after 60 days without repository activity.
+
+Every run writes a summary to its page on GitHub.
 
 ## How it works
 
 
 1. **Triggering.** cron-job.org calls GitHub's API to start each workflow on time. GitHub's own `schedule` stays in each workflow as a backup, but isn't relied on: in the first 24 hours it started only one run.
 2. **`forecast`.** The response is fetched as raw JSON, with up to 3 attempts on network errors, 429 and 5xx. It is then validated with the app's own `ForecastResponse` model, so the data passes the same checks as in the live app. One transaction stores the snapshot, the raw body and one row per half-hour. The raw body is stored even if the response fails validation.
-3. **`settle`.** A single `INSERT ... SELECT` turns the slots into rows with `unnest`, compares them with the latest stored version, and inserts only rows that are `IS DISTINCT FROM` it. Revisions are added as new rows, never overwritten.
+3. **`settle`.** The response may have gaps, which are reported as missing, but repeated or overlapping half-hours are rejected. One statement (a data-modifying CTE) turns the slots into rows with `unnest`, labels each one new, revised or unchanged against the latest stored version, and inserts only the new and revised ones. Revisions are added as new rows, never overwritten.
 4. **`health`.** One SQL query, built from CTEs, a `lag` window function, `FILTER` and a `generate_series` anti-join, checks how up to date the data is. The run fails if, in the last 24 hours, there are fewer than 44 of 48 snapshots, a gap over 75 minutes or an unusable response; if the latest snapshot is over 75 minutes old or reaches less than 42 hours ahead; or if the newest actual is over 30 hours old.
+5. **`report`.** Three SQL queries summarise the week per day or per table: snapshots, gaps and incomplete forecasts; actuals and how much they were revised; and the rows and storage added. Actuals are reported a week later than snapshots, once `settle` has finished with them. The report only informs, so missing data never fails it.
 
 ## Data
 
 | Table | One row per | Holds |
 | --- | --- | --- |
-| `forecast_snapshot` | API call | When it was fetched, by which runner, how many slots were stored |
+| `forecast_snapshot` | API call | When it was fetched, by which runner, what triggered it, how many slots |
 | `forecast_value` | Half-hour per snapshot | The forecast for that half-hour (~96 rows per snapshot, ~1.7 M a year) |
 | `forecast_raw` | Snapshot | The response body exactly as received (`jsonb`) |
 | `settled_slot` | Half-hour per version | Actual intensity and final forecast; a new row only when a value changes |
@@ -42,11 +46,11 @@ The schema, migrations and roles are described in [`db/README.md`](../db/README.
 
 ## Design decisions
 
-- **Same validation as the app.** Responses go through the backend's Pydantic models. A response they reject is kept only in `forecast_raw`, and the run fails, so nothing is lost and nothing unusual is handled silently.
+- **Same validation as the app.** Forecast responses go through the backend's Pydantic models. A response they reject is kept only in `forecast_raw`, and the run fails, so nothing is lost and nothing unusual is handled silently.
 - **Raw and clean layers.** The raw body keeps fields that aren't modelled yet, so the clean tables can be rebuilt.
 - **Missing forecasts.** Every slot that has a forecast is stored, and a missing row means "no forecast". The analysis applies the app's "stop at the first gap" rule instead, so no valid slot is thrown away.
 - **Idempotency.** `UNIQUE (runner, fetched_at)` with `ON CONFLICT DO NOTHING` stops a retry from storing a snapshot twice. `IS DISTINCT FROM` makes a repeated `settle` add nothing.
-- **Least privilege.** `collector` can only read and insert. `health` connects as the read-only `analyst`. The collection workflows' GitHub tokens can only read the code, keepalive's can only re-enable workflows, and the cron-job.org token can only manage workflow runs on this repository.
+- **Least privilege.** `collector` can only read and insert. `health` and `report` connect as the read-only `analyst`. The collection workflows' GitHub tokens can only read the code, keepalive's can only re-enable workflows, and the cron-job.org token can only manage workflow runs on this repository.
 - **UTC everywhere.** Times are stored as `timestamptz` and converted to UK time only in queries.
 
 ## Running locally
@@ -58,9 +62,10 @@ pip install -r collector/requirements.txt
 python collector/collect.py forecast
 python collector/collect.py settle
 python collector/collect.py health
+python collector/collect.py report
 ```
 
-Set `DATABASE_URL` to the `collector` role's connection string first (`analyst` for `health`). For a real database, enter it in a way that doesn't save it to your shell history (in PowerShell, `$env:DATABASE_URL = Read-Host`). Local runs are labelled `runner = 'manual'`.
+Set `DATABASE_URL` to the `collector` role's connection string first (`analyst` for `health` and `report`). For a real database, enter it in a way that doesn't save it to your shell history (in PowerShell, `$env:DATABASE_URL = Read-Host`). Local runs are labelled `runner = 'manual'`.
 
 ## Tests
 
@@ -83,10 +88,12 @@ In CI, the `collector` job runs the same tests against a Postgres 18 service con
 
 ## Files
 
-- `collect.py`: the three commands.
-- `tests/conftest.py`: database fixtures (a fresh migrated database per test, connections as each role).
-- `tests/test_collect.py`: tests for fetching, retries, validation, storing, settling and the health check.
-- `../.github/workflows/collect.yml`, `settle.yml`, `health.yml`, `keepalive.yml`: the scheduled workflows.
+- `collect.py`: the entry point, which reads the settings and runs a command.
+- `forecast.py`, `settle.py`, `health.py`, `report.py`: one module per command.
+- `neso.py`: requests to the Carbon Intensity API.
+- `common.py`, `summary.py`: retries, and the formatting of run summaries.
+- `tests/`: one test file per module, with database fixtures in `conftest.py` and shared helpers in `helpers.py`.
+- `../.github/workflows/collect.yml`, `settle.yml`, `health.yml`, `report.yml`, `keepalive.yml`: the scheduled workflows.
 
 ## Data licence
 
