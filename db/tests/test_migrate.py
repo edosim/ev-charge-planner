@@ -126,7 +126,7 @@ def test_applies_real_migrations_once(db_url: str, capsys: pytest.CaptureFixture
     assert migrate.main([]) == 0
     expected = [(f.stem,) for f in sorted(REAL_MIGRATIONS.glob("*.sql"))]
     assert query(db_url, "SELECT version FROM schema_migrations ORDER BY version") == expected
-    
+
     capsys.readouterr()  # throw away the first run's output
 
     assert migrate.main([]) == 0
@@ -181,10 +181,11 @@ def test_tables_from_later_migrations_are_readable_by_analyst(
 ):
     for f in REAL_MIGRATIONS.glob("*.sql"):
         shutil.copy(f, migrations_dir)
-    write(migrations_dir / "999_later.sql", "CREATE TABLE later (x int);")
+    write(migrations_dir / "999_later.sql", "CREATE TABLE later (x int, y bigint GENERATED ALWAYS AS IDENTITY);")
 
     assert migrate.main([]) == 0
     assert query(db_url, "SELECT has_table_privilege('analyst', 'later', 'SELECT')") == [(True,)]
+    assert query(db_url, "SELECT has_sequence_privilege('analyst', 'later_y_seq', 'SELECT')") == [(True,)]
 
 
 # ---- permissions from 002_grants.sql and 003_forecast_raw.sql ----
@@ -334,3 +335,27 @@ def test_older_snapshots_are_kept_and_triggered_by_is_null(db_url, migrations_di
         assert conn.execute(
             "SELECT count(*), count(triggered_by) FROM forecast_snapshot"
         ).fetchone() == (1, 0)
+
+
+# --- 005: sequence grants ---
+PRIVILEGES_SEQUENCES = [
+    # role,             privilege, allowed
+    ("collector",       "USAGE",   False),
+    ("collector",       "SELECT",  False),
+    ("collector",       "UPDATE",  False),
+    ("analyst",         "USAGE",   False),
+    ("analyst",         "SELECT",  True),
+    ("analyst",         "UPDATE",  False),
+    ("analysis_runner", "USAGE",   False),
+    ("analysis_runner", "SELECT",  False),
+    ("analysis_runner", "UPDATE",  False),
+]
+
+
+@pytest.mark.parametrize(("role", "privilege", "allowed"), PRIVILEGES_SEQUENCES)
+def test_sequence_privileges(db_url, role, privilege, allowed):
+    sequence = "forecast_snapshot_snapshot_id_seq"
+    assert migrate.main([]) == 0
+    assert query(
+        db_url, "SELECT has_sequence_privilege(%s, %s, %s)", (role, sequence, privilege)
+    ) == [(allowed,)]
