@@ -10,7 +10,7 @@ The collector stores each forecast as it is published. Collection started on 15 
 
 ## What it does
 
-`collect.py` has three commands, each run by its own GitHub Actions workflow:
+`collect.py` has four commands, each run by its own GitHub Actions workflow:
 
 | Command | When (UTC) | What it does | Database role |
 | --- | --- | --- | --- |
@@ -19,7 +19,9 @@ The collector stores each forecast as it is published. Collection started on 15 
 | `health` | Daily at 04:47 | Checks that snapshots and actuals are up to date, and fails if they aren't | `analyst` (read-only) |
 | `report` | Mondays at 05:17 | Summarises the last full week: snapshots, the actuals of the week before, and storage | `analyst` (read-only) |
 
-A fifth workflow, `keepalive.yml`, runs every Monday and re-enables all five workflows, because GitHub switches off scheduled workflows after 60 days without repository activity.
+A fifth workflow, `export.yml`, runs on Mondays at 05:47. It makes a full `pg_dump` as `analyst`, checks that it restores, and uploads it to the [data-export release](https://github.com/edosim/ev-charge-planner/releases/tag/data-export). [`db/README.md`](../db/README.md#restoring-a-backup) explains how to restore one.
+
+A sixth workflow, `keepalive.yml`, runs every Monday and re-enables all six workflows, because GitHub switches off scheduled workflows after 60 days without repository activity.
 
 Every run writes a summary to its page on GitHub.
 
@@ -31,6 +33,7 @@ Every run writes a summary to its page on GitHub.
 3. **`settle`.** The response may have gaps, which are reported as missing, but repeated or overlapping half-hours are rejected. One statement (a data-modifying CTE) turns the slots into rows with `unnest`, labels each one new, revised or unchanged against the latest stored version, and inserts only the new and revised ones. Revisions are added as new rows, never overwritten.
 4. **`health`.** One SQL query, built from CTEs, a `lag` window function, `FILTER` and a `generate_series` anti-join, checks how up to date the data is. The run fails if, in the last 24 hours, there are fewer than 44 of 48 snapshots, a gap over 75 minutes or an unusable response; if the latest snapshot is over 75 minutes old or reaches less than 42 hours ahead; or if the newest actual is over 30 hours old.
 5. **`report`.** Three SQL queries summarise the week per day or per table: snapshots, gaps and incomplete forecasts; actuals and how much they were revised; and the rows and storage added. Actuals are reported a week later than snapshots, once `settle` has finished with them. The report only informs, so missing data never fails it.
+6. **`export.yml`.** The dump is restored into an empty Postgres 18, and each table must have at least as many rows as the database had just before. Only then is it uploaded, so every file in the release has been restored once.
 
 ## Data
 
@@ -50,7 +53,7 @@ The schema, migrations and roles are described in [`db/README.md`](../db/README.
 - **Raw and clean layers.** The raw body keeps fields that aren't modelled yet, so the clean tables can be rebuilt.
 - **Missing forecasts.** Every slot that has a forecast is stored, and a missing row means "no forecast". The analysis applies the app's "stop at the first gap" rule instead, so no valid slot is thrown away.
 - **Idempotency.** `UNIQUE (runner, fetched_at)` with `ON CONFLICT DO NOTHING` stops a retry from storing a snapshot twice. `IS DISTINCT FROM` makes a repeated `settle` add nothing.
-- **Least privilege.** `collector` can only read and insert. `health` and `report` connect as the read-only `analyst`. The collection workflows' GitHub tokens can only read the code, keepalive's can only re-enable workflows, and the cron-job.org token can only manage workflow runs on this repository.
+- **Least privilege.** `collector` can only read and insert. `health`, `report` and the export connect as the read-only `analyst`. The collection workflows' GitHub tokens can only read the code, and keepalive's can only re-enable workflows. The export's can write to the repository, which uploading to a release needs, so that workflow doesn't check out or run any of the repository's code. The cron-job.org token can only manage workflow runs on this repository.
 - **UTC everywhere.** Times are stored as `timestamptz` and converted to UK time only in queries.
 
 ## Running locally
@@ -93,7 +96,7 @@ In CI, the `collector` job runs the same tests against a Postgres 18 service con
 - `neso.py`: requests to the Carbon Intensity API.
 - `common.py`, `summary.py`: retries, and the formatting of run summaries.
 - `tests/`: one test file per module, with database fixtures in `conftest.py` and shared helpers in `helpers.py`.
-- `../.github/workflows/collect.yml`, `settle.yml`, `health.yml`, `report.yml`, `keepalive.yml`: the scheduled workflows.
+- `../.github/workflows/collect.yml`, `settle.yml`, `health.yml`, `report.yml`, `export.yml`, `keepalive.yml`: the scheduled workflows.
 
 ## Data licence
 

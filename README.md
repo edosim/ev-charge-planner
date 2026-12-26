@@ -30,6 +30,7 @@ A scheduled data pipeline stores the Carbon Intensity API's national forecast in
 - **Collection:** `collector/collect.py` stores each 48-hour forecast as a snapshot (every 30 minutes), settles actual values and revised final forecasts (daily), runs a health check that fails if the data falls behind (daily), and writes a report on the week's collection (weekly).
 - **Scheduling:** GitHub Actions workflows, started on time by cron-job.org through GitHub's API.
 - **Database:** PostgreSQL 18 on Neon, with plain SQL migrations and least-privilege roles (see [db/README.md](db/README.md)).
+- **Backups:** a weekly `pg_dump`, tested by restoring it, then published as a [GitHub release](https://github.com/edosim/ev-charge-planner/releases/tag/data-export).
 
 Details are in [collector/README.md](collector/README.md).
 
@@ -77,7 +78,7 @@ ev-charge-planner/
 ├── deploy/         # Artifact Registry clean-up policy
 ├── docs/           # App screenshot and design decisions
 ├── Dockerfile      # Builds the page, then the Python app
-└── .github/        # CI, collection, health-check, report and keepalive workflows
+└── .github/        # CI, collection, health-check, report, export and keepalive workflows
 ```
 
 ## Running locally

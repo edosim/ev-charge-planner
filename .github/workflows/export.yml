@@ -1,0 +1,114 @@
+name: Weekly export
+
+on:
+  schedule:
+    - cron: "47 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write  # to upload to the release. this is why no code is checked out
+
+concurrency:
+  group: weekly-export
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      COUNT_ROWS: |
+        SELECT 'forecast_raw', COUNT(*) FROM forecast_raw
+        UNION ALL
+        SELECT 'forecast_snapshot', COUNT(*) FROM forecast_snapshot
+        UNION ALL
+        SELECT 'forecast_value', COUNT(*) FROM forecast_value
+        UNION ALL
+        SELECT 'settled_slot', COUNT(*) FROM settled_slot
+        ORDER BY 1;
+    steps:
+      - name: Count the rows
+        env:
+          DATABASE_URL: ${{ secrets.ANALYST_DATABASE_URL }}
+        run: |
+          # the log is public: hide the host, which error messages can name
+          host=$(printf '%s' "$DATABASE_URL" | sed -E 's#.*@([^/:?]+).*#\1#')
+          echo "::add-mask::$host"
+
+          docker run --rm -e DATABASE_URL -e COUNT_ROWS postgres:18 \
+            sh -c 'psql "$DATABASE_URL" --no-align --tuples-only --field-separator=" " --command="$COUNT_ROWS"' > before.txt
+
+      - name: Dump the database
+        env:
+          DATABASE_URL: ${{ secrets.ANALYST_DATABASE_URL }}
+        run: |
+          file="forecast-data-$(date -u +%F).dump"
+          docker run --rm -e DATABASE_URL postgres:18 \
+            sh -c 'pg_dump "$DATABASE_URL" --format=custom' > "$file"
+          ls -lh "$file"
+          echo "FILE=$file" >> "$GITHUB_ENV"
+
+      - name: Restore it into an empty database
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: |
+          docker run --rm -i --network host -e DATABASE_URL postgres:18 \
+            sh -c 'pg_restore --dbname="$DATABASE_URL" --no-owner --no-privileges --exit-on-error' < "$FILE"
+
+          docker run --rm --network host -e DATABASE_URL -e COUNT_ROWS postgres:18 \
+            sh -c 'psql "$DATABASE_URL" --no-align --tuples-only --field-separator=" " --command="$COUNT_ROWS"' > after.txt
+
+      - name: Compare the row counts
+        run: |
+          ok=true
+          while read -r table before after; do
+            echo "$table: $before before the dump, $after restored"
+            # a snapshot can arrive between the count and the dump, so more rows is fine
+            if [ "$before" -eq 0 ] || [ "$after" -lt "$before" ]; then ok=false; fi
+          done < <(join before.txt after.txt)
+          $ok
+
+      - name: Upload it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view data-export > /dev/null; then
+            gh release create data-export --latest=false --title "Forecast data" --notes "Weekly backups of the forecast collector's database, made with pg_dump. Each file holds everything collected so far. To restore one, see db/README.md. Data from the Carbon Intensity API by the National Energy System Operator (NESO), licensed under CC BY 4.0."
+          fi
+          gh release upload data-export "$FILE" --clobber
+
+      - name: Write the summary
+        run: |
+          {
+            echo "## ✅ Export uploaded"
+            echo
+            echo "\`$FILE\` ($(du -h "$FILE" | cut -f1)) is in the [data-export release]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/data-export)."
+            echo
+            echo "| Table | Rows before the dump | Rows restored |"
+            echo "| -- | --: | --: |"
+            join before.txt after.txt | while read -r table before after; do
+              echo "| \`$table\` | $before | $after |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report a failure
+        if: failure()
+        run: |
+          {
+            echo "## ❌ Export not completed"
+            echo
+            echo "A step failed. See its log for details."
+          } >> "$GITHUB_STEP_SUMMARY"

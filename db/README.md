@@ -24,7 +24,7 @@ Schema, roles and migrations for the [forecast collector](../collector/README.md
 | --- | --- | --- |
 | `neondb_owner` | `migrate.py` | Own and create tables and views |
 | `collector` | `collect.py forecast` and `settle` | Read and insert; never update or delete |
-| `analyst` | `collect.py health` and `report`, ad-hoc queries | Read everything |
+| `analyst` | `collect.py health` and `report`, the weekly export, ad-hoc queries | Read everything |
 | `analysis_runner` | The planned realistic-savings analysis | Read everything |
 
 ## Applying migrations
@@ -38,6 +38,17 @@ python db/migrate.py
 ```
 
 Migrations reach Neon only from `main`, after the PR is merged, and before any code that uses them. To use an owner role with another name, set `MIGRATION_OWNER`.
+
+## Restoring a backup
+
+`export.yml` uploads a full `pg_dump` to the [data-export release](https://github.com/edosim/ev-charge-planner/releases/tag/data-export) every Monday. To load one into an empty local database:
+
+```bash
+createdb -h localhost -U postgres restored
+pg_restore -h localhost -U postgres -d restored --no-owner --no-privileges --exit-on-error forecast-data-YYYY-MM-DD.dump
+```
+
+To replace the real database, create the four roles first, connect as the owner role, and leave out `--no-privileges` so each role gets its access back.
 
 ## Tests
 

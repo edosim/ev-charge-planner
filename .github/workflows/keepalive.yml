@@ -25,7 +25,7 @@ jobs:
         run: |
           rows=""
           all_active=true
-          for workflow in collect.yml settle.yml health.yml report.yml keepalive.yml; do
+          for workflow in collect.yml settle.yml health.yml report.yml export.yml keepalive.yml; do
             gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/enable"
             state=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow" --jq '.state')
             echo "$workflow: $state"
