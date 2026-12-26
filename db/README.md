@@ -10,6 +10,7 @@ Schema, roles and migrations for the [forecast collector](../collector/README.md
 | `002_grants.sql` | Grants each role its access, plus default privileges so future tables are readable too |
 | `003_forecast_raw.sql` | Adds `forecast_raw` for raw response bodies, and a `CHECK` that a snapshot has a `first_slot` exactly when it has slots |
 | `004_snapshot_trigger.sql` | Adds `triggered_by` to `forecast_snapshot`: what started each run |
+| `005_export_grants.sql` | Lets `analyst` read sequences, now and in later migrations, which `pg_dump` needs for the weekly export |
 
 `migrate.py` applies them in order, once each:
 
