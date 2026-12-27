@@ -2,14 +2,8 @@
 from datetime import datetime, timezone
 import httpx
 from typing import assert_never
-from schemas import (
-    Slot,
-    ForecastResponse,
-    ChargeRequest
-)
 
-from helper_functions import get_smallest_window
-
+from schemas import ChargeRequest, ForecastResponse, Slot
 
 BASE_URL = "https://api.carbonintensity.org.uk"
 
@@ -33,7 +27,21 @@ async def fetch_forecast(client: httpx.AsyncClient,
         slots_usable.append(slot)
     return slots_usable
 
+def discrete_mode(slots: list[Slot], request: ChargeRequest) -> list[Slot]:
+    """Calculates the slots that give the lowest possible emissions, while keeping the last
+    slot partial."""
+    lowest_emission = float("inf")
+    best_plan = []
 
+    for i in range(request.slots_needed - 1, len(slots)):
+        # Get best slots before current slot
+        greenest_slots = sorted(slots[:i], key=lambda s: s.forecast)[:request.slots_needed - 1]
+        plan = greenest_slots + [slots[i]]
+        emission = emissions_kg(plan, request)
+        if emission < lowest_emission:
+            lowest_emission = emission
+            best_plan = plan
+    return sorted(best_plan, key=lambda s: s.start)
 
 
 def plan_charge(slots: list[Slot], request: ChargeRequest) -> tuple[list[Slot], float, bool]:
@@ -41,7 +49,7 @@ def plan_charge(slots: list[Slot], request: ChargeRequest) -> tuple[list[Slot], 
     `charge_delivered_kwh`: the energy that will be delivered with the plan;
     and `fully_charged`: `bool` of whether it gets fully charged.
       Note: charge_delivered_kwh will match the requested charge if `fully_charged is True."""
-    
+
     slots_available = [s for s in slots if s.end <= request.deadline]
     # If there are not enough slots charge now.
     if request.slots_needed > len(slots_available):
@@ -51,12 +59,11 @@ def plan_charge(slots: list[Slot], request: ChargeRequest) -> tuple[list[Slot], 
         match request.mode:
             case "discrete":
                 # Find the best slots overall
-                greenest_slots = sorted(slots_available, key = lambda s: s.forecast)[:request.slots_needed]
-                return sorted(greenest_slots, key = lambda s: s.start), request.charge_needed_kwh, True
+                return discrete_mode(slots_available, request), request.charge_needed_kwh, True
             case "continuous":
-                #get index of first item in the window with lowest total forecast
-                idx,_ = get_smallest_window([s.forecast for s in slots_available],
-                                            request.slots_needed)
+                # Get minimum emission window
+                idx = min(range(len(slots_available) - request.slots_needed + 1),
+                          key=lambda i: emissions_kg(slots_available[i:i + request.slots_needed], request))
                 return slots_available[idx:idx + request.slots_needed], request.charge_needed_kwh, True
             case _:
                 assert_never(request.mode)
