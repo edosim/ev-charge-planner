@@ -1,27 +1,23 @@
 import { useState } from 'react'
 import type { ScheduleResponse } from './types'
-import { formatUk } from './time'
+import { formatUk, ukTomorrow } from './time'
 import ForecastChart from './ForecastChart'
 import { describePlan, groupSlots, formatKg } from './plan'
 import { describeError } from './errors'
 import {
   MAX_CHARGE_KWH, MAX_CHARGE_RATE_KW,
   MIN_CHARGE_KWH, MIN_CHARGE_RATE_KW,
-  STEP_CHARGE_KWH, STEP_CHARGE_RATE_KW,
 } from './limits'
 
 // create type for the two modes
 type Mode = 'discrete' | 'continuous'
 
 
-
-
-
 function App() {
   // Creates place to write input(default), with its name and the function allowed to change it
   // equivalent to python's unpacking: a, b = ...
   const [chargeNeeded, setChargeNeeded] = useState('20')
-  const [deadlineDate, setDeadlineDate] = useState('')
+  const [deadlineDate, setDeadlineDate] = useState(() => ukTomorrow())
   const [deadlineTime, setDeadlineTime] = useState('07:00')
   const [chargeRate, setChargeRate] = useState('7')
   // <> tell it what it can hold
@@ -94,7 +90,7 @@ function App() {
           <input
             type="number"
             min={MIN_CHARGE_KWH}
-            step={STEP_CHARGE_KWH}
+            step="any"
             max={MAX_CHARGE_KWH}
             value={chargeNeeded}
             onChange={(e) => setChargeNeeded(e.target.value)}
@@ -107,7 +103,7 @@ function App() {
           <input
             type="number"
             min={MIN_CHARGE_RATE_KW}
-            step={STEP_CHARGE_RATE_KW}
+            step="any"
             max={MAX_CHARGE_RATE_KW}
             value={chargeRate}
             onChange={(e) => setChargeRate(e.target.value)}

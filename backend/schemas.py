@@ -58,14 +58,14 @@ class Slot(BaseModel):
             raise ValueError("A slot must be 30 minutes long. "
                              f"Got {(self.end - self.start).total_seconds()/60} minutes")
         return self
-    
+
     @property
     def forecast(self) -> int:
         """Forecast intensity. Only call this on slots known to have a forecast."""
         if self.intensity.forecast is None:
             raise ValueError(f"Slot starting {self.start} has no forecast")
         return self.intensity.forecast
-    
+
 class ForecastResponse(BaseModel):
     data: list[Slot]
 
@@ -83,8 +83,8 @@ class ForecastResponse(BaseModel):
 class ChargeRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    charge_needed_kwh: float = Field(gt=MIN_CHARGE_KWH, le=MAX_CHARGE_KWH)
-    charge_rate_kw: float = Field(gt=MIN_CHARGE_RATE_KW, le=MAX_CHARGE_RATE_KW)
+    charge_needed_kwh: float = Field(gt=MIN_CHARGE_KWH, le=MAX_CHARGE_KWH, allow_inf_nan=False)
+    charge_rate_kw: float = Field(gt=MIN_CHARGE_RATE_KW, le=MAX_CHARGE_RATE_KW, allow_inf_nan=False)
     deadline: AwareDatetime
     mode: Literal["discrete", "continuous"] = "discrete"
 

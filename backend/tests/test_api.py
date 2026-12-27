@@ -18,7 +18,7 @@ from api import (
     get_now,
     UK
 )
-                 
+
 from constants import (
     MAX_CHARGE_KWH, MIN_CHARGE_KWH,
     MAX_CHARGE_RATE_KW, MIN_CHARGE_RATE_KW,
@@ -38,6 +38,7 @@ def test_uk_deadline_handles_clock_changes(date_deadline, expected):
     time_deadline = time(12,0)
     assert uk_deadline(date_deadline, time_deadline) == expected
 
+
 def test_uk_raises_when_clocks_go_forward():
     # Clocks go forward 1am becomes 2am
     date_deadline = date(2027, 3, 28)
@@ -45,10 +46,12 @@ def test_uk_raises_when_clocks_go_forward():
     with pytest.raises(ValueError, match="does not exist"):
         uk_deadline(date_deadline, time_deadline)
 
+
 def test_repeated_time_when_clocks_go_back_is_the_first():
     # clocks go back: 2am becomes 1am
     deadline = uk_deadline(date(2026, 10, 25), time(1, 30))
     assert deadline.astimezone(timezone.utc) == datetime(2026, 10, 25, 0, 30, tzinfo=timezone.utc)
+
 
 def test_time_with_timezone_raises():
     date_deadline = date(2026, 11, 1)
@@ -57,23 +60,26 @@ def test_time_with_timezone_raises():
         uk_deadline(date_deadline, time_deadline)
 
 
-# ----- check deadline: after 48h -------------
+# ----- check deadline: after deadline -------------
 
 def test_deadline_in_range_is_accepted():
     slots = (make_slots([50,]*30))
     deadline = slots[1].end
     deadline_in_forecast(deadline, slots)
 
+
 def test_deadline_after_last_slot_raises_error():
     slots = (make_slots([50,]*30))
     deadline = FAR_FUTURE
-    with pytest.raises(ValueError, match="48h"):
+    with pytest.raises(ValueError, match="Deadline is too late."):
         deadline_in_forecast(deadline, slots)
+
 
 def test_deadline_equal_last_slot_is_accepted():
     slots = (make_slots([50,]*30))
     deadline = slots[-1].end
     deadline_in_forecast(deadline, slots)
+
 
 # ----- check deadline: in the past -------------
 def test_deadline_in_the_past_raises_error():
@@ -82,17 +88,15 @@ def test_deadline_in_the_past_raises_error():
     with pytest.raises(ValueError, match="future"):
         deadline_in_the_future(deadline, now=T0)
 
+
 def test_deadline_now_raises_error():
     slots = (make_slots([50,]*30))
     with pytest.raises(ValueError, match="future"):
         deadline_in_the_future(T0, now=T0)
 
 
-
 # ---------------- test api ---
 # helper functions
-
-
 def forecast_json(forecasts: list[int]):
     """Create the json Carbon Intensity API would return"""
     slots = make_slots(forecasts, start=T0)
@@ -119,6 +123,7 @@ def client():
     yield TestClient(app)
     app.dependency_overrides.clear()
 
+
 def query_params(hours_from_now: float,
                  charge_needed_kwh: float = 30,
                  **extra) -> dict:
@@ -133,9 +138,7 @@ def query_params(hours_from_now: float,
     }
 
 
-
 #----- all works----
-
 def test_returns_a_plan_and_full_forecast(client):
     fake_server()
     response = client.get("/schedule",params=query_params(10))
@@ -152,6 +155,7 @@ def test_returns_correct_discrete_plan(client):
     forecast = [s['intensity']['forecast'] for s in response.json()["slots"]]
     assert forecast == [20,10]
 
+
 def test_returns_correct_continuous_plan(client):
     fake_server(forecasts=[50,20,50,25,50,10] + [100]*90)
     response = client.get("/schedule",params=query_params(10, charge_needed_kwh=7,mode='continuous'))
@@ -159,6 +163,7 @@ def test_returns_correct_continuous_plan(client):
     assert response.status_code == 200
     forecast = [s['intensity']['forecast'] for s in response.json()["slots"]]
     assert forecast == [50,10]
+
 
 def test_plan_ends_before_deadline(client):
     fake_server()
@@ -181,12 +186,14 @@ def test_emissions_are_correct(client):
     assert response.json()['charge_now_kg'] == pytest.approx(1.4)
     assert response.json()['saved_kg'] == pytest.approx(0.875)
 
+
 def test_emissions_have_3_dp(client):
     fake_server(forecasts=[50, 50] + [200]*94)
     response = client.get("/schedule",params=query_params(10, charge_needed_kwh=20/3, charge_rate_kw=20/3))
     # emissions (50+50) * 0.5 * 20/3 * 1e-3 = 50 * 20/3 * 1e-3 = 0.333(3333)
     assert response.json()['emissions_kg'] == 0.333
     assert response.json()['charge_now_kg'] == 0.333
+
 
 def test_saved_emissions_have_3_dp(client):
     # make difference 0.0045 so it rounds to 0.004
@@ -197,6 +204,7 @@ def test_saved_emissions_have_3_dp(client):
 
     assert response.json()['saved_kg'] == 0.004
 
+
 def test_delivered_charg_kwh_has_2_dp(client):
     fake_server(forecasts=[50, 50] + [200]*94)
     response = client.get("/schedule",params=query_params(10, charge_needed_kwh=3.66666, charge_rate_kw=7))
@@ -205,8 +213,8 @@ def test_delivered_charg_kwh_has_2_dp(client):
 
 
 @pytest.mark.parametrize("hours_from_now, expected_fully_charged",[
-    (1, False),      #1 hour is not enough for 30 kWh at 7kW 
-    (10, True),     #10 hours are enough for 30 kWh at 7kW 
+    (1, False),      #1 hour is not enough for 30 kWh at 7kW
+    (10, True),     #10 hours are enough for 30 kWh at 7kW
 ])
 def test_fully_charged_is_correct(client, hours_from_now, expected_fully_charged):
     fake_server()
@@ -215,21 +223,29 @@ def test_fully_charged_is_correct(client, hours_from_now, expected_fully_charged
 
 
 # --------- deadline errors (check deadline through API)----------
-
 def test_deadline_in_past_raises_422(client):
     fake_server()
     response = client.get("/schedule",params=query_params(-10))
     assert response.status_code == 422
     assert "future" in response.json()["detail"]
 
-def test_deadline_past_48h_raises_422(client):
-    fake_server()
-    response = client.get("/schedule",params=query_params(50))
+
+def test_deadline_past_last_slot_raises_422(client):
+    fake_server(forecasts=[50] * 20)
+    response = client.get("/schedule",params=query_params(20))
     assert response.status_code == 422
-    assert "48h" in response.json()["detail"]
+    assert "Deadline is too late" in response.json()["detail"]
 
 
-# --------- test min and max charge needed and charge rate -----
+def test_deadline_past_last_slot_when_not_in_48h_raises_422_and_shows_last_time(client):
+    fake_server(forecasts=[50] * 20)
+    response = client.get("/schedule",params=query_params(20))
+    assert response.status_code == 422
+    assert "Deadline is too late" in response.json()["detail"]
+    assert "until Tue 22:00 UK time." in response.json()["detail"]
+
+
+# --------- test min and max charge needed and charge rate + nan and inf-----
 @pytest.mark.parametrize("param",[
     pytest.param({"charge_needed_kwh": MAX_CHARGE_KWH}, id="charge_needed_kwh at max"),
     pytest.param({"charge_rate_kw": MAX_CHARGE_RATE_KW}, id="charge_rate_kw at max"),
@@ -240,11 +256,12 @@ def test_accepts_charge_and_charge_rate_boundary_values(client, param):
     response = client.get("/schedule",params=query_params(10, **param))
     assert response.status_code == 200
 
+
 def test_charge_needed_kwh_just_above_minimum_gives_one_slot(client):
-    
     fake_server()
     response = client.get("/schedule",params=query_params(10, charge_needed_kwh=MIN_CHARGE_KWH + 1e-6))
     assert len(response.json()["slots"]) == 1
+
 
 @pytest.mark.parametrize("bad_param",[
     pytest.param({"charge_needed_kwh": MIN_CHARGE_KWH - 1}, id="charge_needed_kwh less than min"),
@@ -255,16 +272,28 @@ def test_charge_needed_kwh_just_above_minimum_gives_one_slot(client):
     pytest.param({"charge_rate_kw": MIN_CHARGE_RATE_KW}, id="charge_rate_kw at min"),
     pytest.param({"charge_rate_kw": MAX_CHARGE_RATE_KW + 1e-6}, id="charge_rate_kw above max"),
 ],)
-def test_bad_charge_and_charge_rate_boundary_values_raises_422(client, bad_param):
+def test_bad_charge_and_charge_rate_boundary_values_raise_422(client, bad_param):
     fake_server()
-    response = client.get("/schedule",params=query_params(10,**bad_param))
+    response = client.get("/schedule", params=query_params(10,**bad_param))
     assert response.status_code == 422
 
+
+@pytest.mark.parametrize("bad_param",[
+    pytest.param({"charge_needed_kwh": float("nan")}, id="charge_needed_kwh is nan"),
+    pytest.param({"charge_needed_kwh": float("inf")}, id="charge_needed_kwh is inf"),
+    pytest.param({"charge_rate_kw": float("nan")}, id="charge_rate_kw is nan"),
+    pytest.param({"charge_rate_kw": float("inf")}, id="charge_rate_kw is inf"),
+])
+def test_nan_and_inf_input_raise_422_as_such(client, bad_param):
+    fake_server()
+    response = client.get("/schedule", params=query_params(10, **bad_param))
+    assert response.status_code == 422
+    assert "finite number" in response.json()["detail"][0]["msg"]
 
 
 # --------- bad mode ---------
 @pytest.mark.parametrize("bad_param",[
-    {'mode':'fastest'},            #only 'discrete' and 'continuous'
+    {'mode':'fastest'},             # only 'discrete' and 'continuous'
     {"mode": "Discrete"},           # capitalised
 ])
 def test_bad_params_raises_422(client, bad_param):
@@ -274,7 +303,6 @@ def test_bad_params_raises_422(client, bad_param):
 
 
 #----------- Carbon Intensity API problems -------
-
 def test_api_down_gives_503(client):
     fake_server(status=500, body={})
     assert client.get("/schedule", params=query_params(10)).status_code == 503
@@ -306,6 +334,7 @@ def test_api_not_json_gives_503(client):
     fake_server_text(status=200)
     assert client.get("/schedule", params=query_params(10)).status_code == 503
 
+
 # ---- test handling of in progress slots ----
 def test_in_progress_slot_is_not_chosen(client):
     # The current slot is the greenest
@@ -317,6 +346,7 @@ def test_in_progress_slot_is_not_chosen(client):
     assert response.status_code == 200
     forecasts = [s["intensity"]["forecast"] for s in response.json()["slots"]]
     assert 1 not in forecasts
+
 
 def test_slot_starting_exactly_now_is_kept(client):
     fake_server(forecasts=[1] + [100] * 95)
@@ -336,6 +366,7 @@ def test_deadline_in_current_half_hour_is_too_soon(client):
     assert response.status_code == 422
     assert "too soon" in response.json()["detail"]
 
+
 def test_deadline_at_end_of_next_slot_is_accepted(client):
     fake_server(forecasts=[10, 20] + [100] * 94)
     # now at 12:10
@@ -348,8 +379,8 @@ def test_deadline_at_end_of_next_slot_is_accepted(client):
     forecasts = [s["intensity"]["forecast"] for s in response.json()["slots"]]
     assert 20 in forecasts
 
-# --------- test clock changes ----------
 
+# --------- test clock changes ----------
 def test_nonexisting_deadline_during_clock_change_raises_422(client):
     # Clocks go forward 1am becomes 2am
     fake_server()
@@ -363,6 +394,7 @@ def test_nonexisting_deadline_during_clock_change_raises_422(client):
     assert response.status_code == 422
     assert "does not exist" in response.json()["detail"]
 
+
 # ------ test time with timezone is rejected ---
 @pytest.mark.parametrize("bad_time", ["07:00+05:00", "07:00Z"])
 def test_deadline_time_with_timezone_is_rejected(client, bad_time):
@@ -371,4 +403,3 @@ def test_deadline_time_with_timezone_is_rejected(client, bad_time):
     response = client.get("/schedule", params=params)
     assert response.status_code == 422
     assert "without a time zone" in response.json()["detail"]
-    

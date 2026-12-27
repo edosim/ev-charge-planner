@@ -7,6 +7,3 @@ export const MAX_CHARGE_RATE_KW = 22
 export const MIN_CHARGE_KWH = 0.1
 export const MIN_CHARGE_RATE_KW = 0.1
 
-// Steps of the form (the backend does not discriminate)
-export const STEP_CHARGE_KWH = 0.1
-export const STEP_CHARGE_RATE_KW = 0.1
