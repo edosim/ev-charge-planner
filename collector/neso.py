@@ -8,7 +8,6 @@ import httpx
 
 from planner import BASE_URL
 
-
 USER_AGENT = "ev-charge-planner forecast collector (https://github.com/edosim/ev-charge-planner)"
 
 

@@ -1,9 +1,11 @@
 """Test for split_dates_by_num_days and all_present in analysis script"""
 
 
-from savings_analysis import split_dates_by_num_days, all_present
 from datetime import datetime, timedelta
+
 import pytest
+
+from savings_analysis import all_present, split_dates_by_num_days
 
 START_DATE = datetime(2026, 9, 1)
 END_DATE = datetime(2026, 10, 1)

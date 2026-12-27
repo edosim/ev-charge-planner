@@ -1,26 +1,27 @@
+import json
+import os
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import datetime, time, date, timezone
+from datetime import UTC, date, datetime, time
+from pathlib import Path
 from typing import Literal
-from constants import (
-    MAX_CHARGE_KWH, MIN_CHARGE_KWH,
-    MAX_CHARGE_RATE_KW, MIN_CHARGE_RATE_KW,
-    DEFAULT_CHARGE_RATE_KW,
-    UK,
-)
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from pydantic import ValidationError
-import json
-from collections.abc import AsyncGenerator
-
-from schemas import Slot, ChargeRequest, ScheduleResponse
-from planner import emissions_kg, fetch_forecast, plan_charge
-from openapi_docs import SCHEDULE_RESPONSES
-import os
-from pathlib import Path
-
 from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
+
+from constants import (
+    DEFAULT_CHARGE_RATE_KW,
+    MAX_CHARGE_KWH,
+    MAX_CHARGE_RATE_KW,
+    MIN_CHARGE_KWH,
+    MIN_CHARGE_RATE_KW,
+    UK,
+)
+from openapi_docs import SCHEDULE_RESPONSES
+from planner import emissions_kg, fetch_forecast, plan_charge
+from schemas import ChargeRequest, ScheduleResponse, Slot
 
 TITLE_API = "EV Charge Planner"
 DESCRIPTION_API = (
@@ -50,12 +51,12 @@ def get_client(request: Request) -> httpx.AsyncClient:
 def get_now() -> datetime:
     """Get current time in UTC. A dependency so planner and endpoint share the same
     time and tests can pin the clock."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 def deadline_in_the_future(deadline:datetime, now: datetime | None = None) -> None:
     """Check that the deadline is in the future, before calling carbon intensity API."""
     if now is None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
     if deadline <= now:
         raise ValueError("Deadline must be in the future.")
 
@@ -74,7 +75,7 @@ def uk_deadline(date_deadline: date, time_deadline: time) -> datetime:
         raise ValueError("Give the time without a time zone: it is read as UK time.")
 
     deadline = datetime.combine(date_deadline, time_deadline, tzinfo=UK)
-    deadline_utc_uk = deadline.astimezone(timezone.utc).astimezone(UK)
+    deadline_utc_uk = deadline.astimezone(UTC).astimezone(UK)
     if deadline_utc_uk.replace(tzinfo=None) != deadline.replace(tzinfo=None):
         raise ValueError(f"{time_deadline:%H:%M} does not exist on {date_deadline:%d/%m/%Y}")
     return deadline
@@ -139,7 +140,7 @@ async def schedule(
     try:
         deadline = uk_deadline(deadline_date, deadline_time)
     except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
     request = ChargeRequest(
          charge_needed_kwh = charge_needed_kwh,
@@ -151,12 +152,12 @@ async def schedule(
     try:
         deadline_in_the_future(request.deadline, now)
     except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
     try:
         slots = await fetch_forecast(client, now)
-    except (httpx.HTTPError, ValidationError, json.JSONDecodeError):
-        raise HTTPException(status_code=503, detail="Carbon Intensity API is unavailable")
+    except (httpx.HTTPError, ValidationError, json.JSONDecodeError) as e:
+        raise HTTPException(status_code=503, detail="Carbon Intensity API is unavailable") from e
 
     # Keep only slots starting now or later, so the half-hour in progress is excluded
     slots = [s for s in slots if s.start >= now]
@@ -171,7 +172,7 @@ async def schedule(
     try:
         deadline_in_forecast(request.deadline, slots)
     except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
 
     plan, charge_delivered_kwh, fully_charged = plan_charge(slots, request)

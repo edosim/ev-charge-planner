@@ -1,10 +1,11 @@
 """Test that constants in front end are the same as in the backend"""
 
-from pathlib import Path
 import re
+from pathlib import Path
 
 from constants import (
-    MAX_CHARGE_KWH, MAX_CHARGE_RATE_KW,
+    MAX_CHARGE_KWH,
+    MAX_CHARGE_RATE_KW,
 )
 
 constants = {

@@ -3,7 +3,7 @@
 Tests that use `collector_url` need the local Postgres (see conftest.py) and are skipped without it.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import psycopg
@@ -14,7 +14,6 @@ import neso
 import settle
 from helpers import fake_api, ok, slot
 from summary import HALF_HOUR, fmt_halfhour, start_of_halfhour
-
 
 # --- Test SettledResponse ---
 INTENSITY = {"forecast": 150, "actual": 140, "index": "moderate"}
@@ -54,8 +53,8 @@ def test_settled_response_rejects_repeated_slots():
 
 
 # --- test settle ---
-SETTLE_NOW = datetime(2026, 12, 15, 3, 17, tzinfo=timezone.utc)
-PAST_0 = datetime(2026, 12, 15, 2, 0, tzinfo=timezone.utc)
+SETTLE_NOW = datetime(2026, 12, 15, 3, 17, tzinfo=UTC)
+PAST_0 = datetime(2026, 12, 15, 2, 0, tzinfo=UTC)
 PAST_1 = PAST_0 + HALF_HOUR
 PAST_2 = PAST_0 + HALF_HOUR * 2      # in progress at 03:17: no actual yet
 
@@ -174,15 +173,15 @@ def test_store_settled_labels_each_half_hour(collector_url):
 
 @pytest.mark.parametrize(("fetched_at", "newest", "first", "count"), [
     # newest is the latest returned slot
-    (SETTLE_NOW, PAST_1, datetime(2026, 12, 8, 3, 0, tzinfo=timezone.utc), 336),
+    (SETTLE_NOW, PAST_1, datetime(2026, 12, 8, 3, 0, tzinfo=UTC), 336),
     # fetched_now past the half hour
-    (datetime(2026, 12, 15, 3, 47, tzinfo=timezone.utc), PAST_2,
-     datetime(2026, 12, 8, 3, 30, tzinfo=timezone.utc), 336),
+    (datetime(2026, 12, 15, 3, 47, tzinfo=UTC), PAST_2,
+     datetime(2026, 12, 8, 3, 30, tzinfo=UTC), 336),
     # newest is before the latest returned slot
-    (SETTLE_NOW, PAST_0, datetime(2026, 12, 8, 3, 0, tzinfo=timezone.utc), 335),
+    (SETTLE_NOW, PAST_0, datetime(2026, 12, 8, 3, 0, tzinfo=UTC), 335),
     # run exactly on the hour
-    (datetime(2026, 12, 15, 3, 0, tzinfo=timezone.utc), PAST_1,
-     datetime(2026, 12, 8, 3, 0, tzinfo=timezone.utc), 336),
+    (datetime(2026, 12, 15, 3, 0, tzinfo=UTC), PAST_1,
+     datetime(2026, 12, 8, 3, 0, tzinfo=UTC), 336),
 ])
 def test_expected_halfhours_are_correct(fetched_at, newest, first, count):
     expected = settle.expected_halfhours(fetched_at, newest)
@@ -230,8 +229,8 @@ def test_settled_summary_of_a_normal_run_is_correct():
     assert lines[0] == "## ✅ Actuals settled"
     assert lines[2] == RUN
     # Window
-    assert fmt_halfhour(datetime(2026, 12, 8, 3, 0, tzinfo=timezone.utc)) in lines[4]
-    assert fmt_halfhour(datetime(2026, 12, 15, 3, 0, tzinfo=timezone.utc)) in lines[4]
+    assert fmt_halfhour(datetime(2026, 12, 8, 3, 0, tzinfo=UTC)) in lines[4]
+    assert fmt_halfhour(datetime(2026, 12, 15, 3, 0, tzinfo=UTC)) in lines[4]
 
     assert lines[5] == f"- Newest actual: {fmt_halfhour(PAST_1)}"
     # here settled and expected are the same

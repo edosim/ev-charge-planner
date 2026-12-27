@@ -1,14 +1,18 @@
 """Test for models used on backend"""
 
-import pytest
+from datetime import UTC
 
+import pytest
 from pydantic import ValidationError
-from datetime import timezone
-from schemas import Intensity, Slot, ForecastResponse, ChargeRequest
+
 from constants import (
-    MAX_CHARGE_KWH, MIN_CHARGE_KWH,
-    MAX_CHARGE_RATE_KW, MIN_CHARGE_RATE_KW,
+    MAX_CHARGE_KWH,
+    MAX_CHARGE_RATE_KW,
+    MIN_CHARGE_KWH,
+    MIN_CHARGE_RATE_KW,
 )
+from schemas import ChargeRequest, ForecastResponse, Intensity, Slot
+
 # ---- test validation of Intensity ------
 
 @pytest.mark.parametrize("data, expected",[
@@ -51,7 +55,7 @@ def test_slot_accepts_api_format():
 def test_slot_converts_to_utc():
     slot = Slot.model_validate({"from": "2026-10-28T13:00+01:00", "to": "2026-10-28T13:30+01:00", "intensity": INTENSITY})
     assert slot.start.hour == 12
-    assert slot.start.tzinfo == timezone.utc
+    assert slot.start.tzinfo == UTC
 
 def test_slot_rejects_time_without_timezone():
     with pytest.raises(ValidationError):
@@ -119,7 +123,7 @@ def test_chargerequest_accepts_all_mode_values(mode):
 def test_chargerequest_converts_to_utc():
     request = ChargeRequest.model_validate(VALID_CHARGE_REQUEST | {"deadline": "2026-10-28T13:00+01:00"})
     assert request.deadline.hour == 12
-    assert request.deadline.tzinfo == timezone.utc
+    assert request.deadline.tzinfo == UTC
 
 
 @pytest.mark.parametrize("params_to_change, slots_needed_expected",[

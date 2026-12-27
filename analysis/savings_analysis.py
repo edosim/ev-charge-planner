@@ -1,12 +1,13 @@
-import httpx
-from datetime import datetime, timezone, timedelta
-
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+import httpx
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
-from planner import plan_charge, BASE_URL
 from constants import UK
-from schemas import ForecastResponse, ChargeRequest, Slot
+from planner import BASE_URL, plan_charge
+from schemas import ChargeRequest, ForecastResponse, Slot
 
 CHARGE_NEEDED = 28 #kWh
 CHARGE_RATE = 7 #kW
@@ -14,7 +15,7 @@ CHARGE_RATE = 7 #kW
 # Here input the first and last dates of the time period you want to calculate
 # carbon savings for
 START_DATE = "2025-10-01"
-END_DATE = "2026-10-01" 
+END_DATE = "2026-10-01"
 # Only calculated for charging between 7pm and 7am
 # (during clock changes it uses the local 7pm and 7am to reflect people's behaviour)
 
@@ -32,8 +33,8 @@ def split_dates_by_num_days(start_date: datetime, end_date: datetime, num_days: 
     Used for fetching forecast in `num_days` (14) days chunks."""
 
     # change time to midday
-    start_date = start_date.replace(hour=12, minute=1, tzinfo=timezone.utc)
-    end_date = end_date.replace(hour=12, minute=0, tzinfo=timezone.utc)
+    start_date = start_date.replace(hour=12, minute=1, tzinfo=UTC)
+    end_date = end_date.replace(hour=12, minute=0, tzinfo=UTC)
 
     dates_to_fetch = []
     start_period = start_date
@@ -41,7 +42,7 @@ def split_dates_by_num_days(start_date: datetime, end_date: datetime, num_days: 
 
     while end_period < end_date:
         dates_to_fetch.append((start_period.strftime('%Y-%m-%dT%H:%M:%SZ'), end_period.strftime('%Y-%m-%dT%H:%M:%SZ')))
-        
+
         start_period = start_period + timedelta(days=num_days)
         end_period = start_period + timedelta(days=num_days-1, hours=23, minutes=59)
 
@@ -88,7 +89,7 @@ def main(start: str, end: str) -> None:
 
             # this could add 47 or 49 hours but it doesn't matter because use the first 12
             slots_of_date = [s for s in slots if s.start >= date_uk and s.end <= date_uk + timedelta(hours=48)]
-     
+
             request_input = {
                 "charge_needed_kwh": CHARGE_NEEDED,
                 "charge_rate_kw": CHARGE_RATE,
@@ -102,7 +103,7 @@ def main(start: str, end: str) -> None:
             forecasts_current = all_present([s.intensity.forecast for s in chosen])
             actuals_current = all_present([s.intensity.actual for s in chosen])
             charge_now_current = all_present([s.intensity.actual for s in slots_of_date[:len(chosen)]])
-            
+
             # If any forecast or actual is None skip that night
             if forecasts_current is None or actuals_current is None or charge_now_current is None:
                 dates_skipped.append(date_uk)
@@ -118,9 +119,9 @@ def main(start: str, end: str) -> None:
         actuals_total = sum(actuals) * CHARGE_RATE / 2 / 1000
         charge_nows_total = sum(charge_nows) * CHARGE_RATE / 2 / 1000
 
-        predicted_savings: float = sum([n - i for (n, i) in zip(charge_nows, forecasts)])
+        predicted_savings: float = sum([n - i for (n, i) in zip(charge_nows, forecasts, strict=True)])
         predicted_savings *= CHARGE_RATE / 2 / 1000
-        actual_savings: float = sum([n - i for (n, i) in zip(charge_nows, actuals)])
+        actual_savings: float = sum([n - i for (n, i) in zip(charge_nows, actuals, strict=True)])
         actual_savings *= CHARGE_RATE / 2 / 1000
 
         # Remove skipped days

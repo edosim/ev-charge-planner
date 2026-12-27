@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from helpers import make_slots, FAR_FUTURE
+from helpers import FAR_FUTURE, make_slots
 from planner import emissions_kg, plan_charge
 from schemas import ChargeRequest
 
@@ -79,7 +79,7 @@ def test_continuous_has_no_time_gaps():
     slots = make_slots([40, 100, 50, 50, 100, 30, 80, 20])
     request = ChargeRequest(charge_needed_kwh=14, charge_rate_kw=7, deadline=FAR_FUTURE, mode="continuous")
     plan, *_ = plan_charge(slots, request)
-    for first, second in zip(plan[:-1], plan[1:]):
+    for first, second in zip(plan[:-1], plan[1:], strict=True):
         assert first.end == second.start
 
 
@@ -166,7 +166,7 @@ def test_not_enough_time_to_charge_to_completion(mode):
     request = ChargeRequest(charge_needed_kwh=14, charge_rate_kw=7, deadline=deadline, mode=mode)
     plan,_ ,fully_charged = plan_charge(slots, request) #4 slots needed to charge fully
     assert [s.intensity.forecast for s in plan] == [100, 50]
-    assert fully_charged == False
+    assert fully_charged is False
 
 
 @pytest.mark.parametrize("mode", ["discrete", "continuous"])
@@ -174,4 +174,4 @@ def test_enough_time_to_charge_to_completion(mode):
     slots = make_slots([100, 50, 10, 40])
     request = ChargeRequest(charge_needed_kwh=7, charge_rate_kw=7, deadline=FAR_FUTURE, mode=mode)
     *_, fully_charged = plan_charge(slots, request) #2 slots needed
-    assert fully_charged == True
+    assert fully_charged is True

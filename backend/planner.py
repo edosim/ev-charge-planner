@@ -1,7 +1,8 @@
 
-from datetime import datetime, timezone
-import httpx
+from datetime import UTC, datetime
 from typing import assert_never
+
+import httpx
 
 from schemas import ChargeRequest, ForecastResponse, Slot
 
@@ -13,7 +14,7 @@ async def fetch_forecast(client: httpx.AsyncClient,
     """Fetch data from Carbon intensity API. Return slots up to where
     `slot.intensity.forecast is None`."""
     if now is None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
     timestamp = now.strftime("%Y-%m-%dT%H:%MZ")
 
     resp = await client.get(f"{BASE_URL}/intensity/{timestamp}/fw48h", timeout=10)

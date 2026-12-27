@@ -1,10 +1,11 @@
 """Test openapi documentation"""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from api import app
 from planner import emissions_kg, plan_charge
 from schemas import SCHEDULE_RESPONSE_EXAMPLE, ChargeRequest, ScheduleResponse
+
 
 def test_example_is_a_valid_schedule_response():
     ScheduleResponse.model_validate(SCHEDULE_RESPONSE_EXAMPLE)
@@ -14,7 +15,7 @@ def test_example_matches_the_planner():
     request = ChargeRequest(
         charge_needed_kwh=7,
         charge_rate_kw=7,
-        deadline=datetime(2026, 12, 10, 0, 0, tzinfo=timezone.utc),
+        deadline=datetime(2026, 12, 10, 0, 0, tzinfo=UTC),
         mode="discrete",
     )
 

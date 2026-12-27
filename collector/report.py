@@ -9,9 +9,9 @@ missing, because the health check does the alerting.
 """
 
 
-from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
 import time
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal, LiteralString, TypeVar
 
 import psycopg
@@ -19,8 +19,16 @@ from psycopg.rows import class_row
 from pydantic import BaseModel, ConfigDict
 
 from common import db_is_transient, with_retries
-from summary import (HALF_HOUR, failure_summary, fmt_duration, fmt_moment,
-                     group_halfhours, ranges_as_markdown, retry_note, write_summary)
+from summary import (
+    HALF_HOUR,
+    failure_summary,
+    fmt_duration,
+    fmt_moment,
+    group_halfhours,
+    ranges_as_markdown,
+    retry_note,
+    write_summary,
+)
 
 # --- Forecast collection report ---
 
@@ -355,7 +363,7 @@ def storage_report_summary(total_storage: int, rows: list[StorageReport], dates:
             f"| {' | '.join([fmt_value(v) for v in counts] + [fmt_storage(v, 'k') for v in size])} |",
         ]
 
-        totals = [t + v if v is not None else t for t, v in zip(totals, values[1:])]
+        totals = [t + v if v is not None else t for t, v in zip(totals, values[1:], strict=True)]
 
     table += [
         f"| Total | {' | '.join([fmt_value(v) for v in totals[:2]] + [fmt_storage(v, 'k') for v in totals[2:]])} |"
@@ -390,7 +398,7 @@ def report(
 
     The actuals section covers the week before that one."""
 
-    checked_at = now or datetime.now(timezone.utc)
+    checked_at = now or datetime.now(UTC)
     week_end = (checked_at - timedelta(days=checked_at.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
     week_start = settle_end = week_end - timedelta(days=7)
     settle_start = settle_end - timedelta(days=7)

@@ -1,21 +1,22 @@
+import math  #for ceil
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal, Self
+
 from pydantic import (
-    BaseModel,
-    Field,
     AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
     field_validator,
     model_validator,
-    ConfigDict,
 )
-from typing import Any
-from datetime import datetime, timezone, timedelta
-from typing import Self, Literal
-import math #for ceil
 
 from constants import (
-    MAX_CHARGE_KWH, MIN_CHARGE_KWH,
-    MAX_CHARGE_RATE_KW, MIN_CHARGE_RATE_KW,
+    MAX_CHARGE_KWH,
+    MAX_CHARGE_RATE_KW,
+    MIN_CHARGE_KWH,
+    MIN_CHARGE_RATE_KW,
 )
-
 
 
 # Carbon Intensity API models
@@ -49,7 +50,7 @@ class Slot(BaseModel):
     @classmethod
     def to_utc(cls, value: datetime) -> datetime:
         """Converts `start` and `end` fields to UTC"""
-        return value.astimezone(timezone.utc)
+        return value.astimezone(UTC)
 
     @model_validator(mode="after")
     def check_half_hour(self) -> Self:
@@ -72,7 +73,7 @@ class ForecastResponse(BaseModel):
     @model_validator(mode="after")
     def check_consecutive(self) -> Self:
         """Check that a slot end time is the same as the next's start time"""
-        for previous, current in zip(self.data[:-1],self.data[1:]):
+        for previous, current in zip(self.data[:-1],self.data[1:], strict=True):
             if previous.end != current.start:
                 raise ValueError("Slots must be consecutive. Found a gap after "
                                  f"{previous.end:%Y-%m-%d %H:%M} UTC")
@@ -92,7 +93,7 @@ class ChargeRequest(BaseModel):
     @classmethod
     def to_utc(cls, value: datetime) -> datetime:
         """Converts `deadline` field to UTC"""
-        return value.astimezone(timezone.utc)
+        return value.astimezone(UTC)
 
     @property
     def slots_needed(self) -> int:

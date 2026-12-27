@@ -4,11 +4,11 @@ The `fill_…` functions store the data that a test expects the queries to repor
 `collector_url` or `analyst_url` need the local Postgres (see conftest.py) and are skipped without it.
 """
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import psycopg
-from psycopg.rows import class_row
 import pytest
+from psycopg.rows import class_row
 
 import report
 from helpers import HALF_HOUR
@@ -43,7 +43,7 @@ def collect_day(
 
 def half_hours(day, *numbers):
     """Start times of a December day's half-hours, by number: 0 is 00:00, 47 is 23:30."""
-    return [datetime(2026, 12, day, tzinfo=timezone.utc) + HALF_HOUR * n for n in numbers]
+    return [datetime(2026, 12, day, tzinfo=UTC) + HALF_HOUR * n for n in numbers]
 
 
 GOOD_COLLECT_WEEK = [collect_day(date(2026, 12, d)) for d in range(14, 21)]
@@ -125,7 +125,7 @@ def test_collect_summary_picks_correct_weekday_and_number_of_days():
 
 # --- Forecast collection, from the database ---
 
-WEEK_START = datetime(2026, 12, 14, tzinfo=timezone.utc)
+WEEK_START = datetime(2026, 12, 14, tzinfo=UTC)
 WEEK_END = WEEK_START + timedelta(days=7)
 
 
@@ -140,7 +140,7 @@ def fill_snapshots(collector_url, week):
         (WEEK_END + timedelta(minutes=7), "cron-job.org", 96),                # next Monday 00:07
     ]
     for day in week:
-        midnight = datetime(day.day.year, day.day.month, day.day.day, tzinfo=timezone.utc)
+        midnight = datetime(day.day.year, day.day.month, day.day.day, tzinfo=UTC)
         ran = [t for t in (midnight + HALF_HOUR * n for n in range(48)) if t not in day.missing_half_hours]
         times = [(t + timedelta(minutes=7), "cron-job.org") for t in ran]
         times += [(t + timedelta(minutes=20), "manual") for t in ran[:day.manual]]
@@ -161,7 +161,7 @@ def fill_snapshots(collector_url, week):
                         THEN date_bin('30 minutes', fetched_at, timestamptz '2000-01-01Z') END
             FROM unnest(%s::timestamptz[], %s::text[], %s::smallint[]) AS r(fetched_at, triggered_by, slot_count)
             """,
-            [list(column) for column in zip(*runs)],
+            [list(column) for column in zip(*runs, strict=True)],
         )
         conn.execute(
             """
@@ -282,7 +282,7 @@ def test_settle_summary_picks_correct_weekday_and_number_of_days():
 
 # --- Settle, from the database ---
 
-SETTLE_START = datetime(2026, 12, 7, tzinfo=timezone.utc)
+SETTLE_START = datetime(2026, 12, 7, tzinfo=UTC)
 SETTLE_END = SETTLE_START + timedelta(days=7)
 
 
@@ -310,7 +310,7 @@ def fill_settled(collector_url: str, week: list[report.SettleReport]) -> None:
     rows = versions(SETTLE_START - HALF_HOUR, 1, 50, timedelta(days=5))
     rows += versions(SETTLE_END, 1, 50, timedelta(days=5))
     for day in week:
-        midnight = datetime(day.day.year, day.day.month, day.day.day, tzinfo=timezone.utc)
+        midnight = datetime(day.day.year, day.day.month, day.day.day, tzinfo=UTC)
         settled = [t for t in (midnight + HALF_HOUR * n for n in range(48)) if t not in day.missing_actuals]
         longest = day.longest_to_last_revision or timedelta(days=1)
         for n, slot_start in enumerate(settled):
@@ -329,7 +329,7 @@ def fill_settled(collector_url: str, week: list[report.SettleReport]) -> None:
             INSERT INTO settled_slot (slot_start, fetched_at, actual, final_forecast)
             SELECT * FROM unnest(%s::timestamptz[], %s::timestamptz[], %s::smallint[], %s::smallint[])
             """,
-            [list(column) for column in zip(*rows)],
+            [list(column) for column in zip(*rows, strict=True)],
         )
 
 
@@ -371,7 +371,7 @@ def storage_table(table_name, factor=1) -> report.StorageReport:
 
 
 STORAGE = [storage_table(str(i), i) for i in range(1, 5)]
-TOTAL_STORAGE = sum((s.total_bytes for s in STORAGE)) + 7200000
+TOTAL_STORAGE = sum(s.total_bytes for s in STORAGE) + 7200000
 
 
 def test_storage_summary_shows_table_and_storage_estimate():

@@ -1,10 +1,10 @@
 """Helper functions used in different test files"""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from schemas import Slot
 
-T0 = datetime(2026, 10, 27, 12, 0, tzinfo=timezone.utc)
+T0 = datetime(2026, 10, 27, 12, 0, tzinfo=UTC)
 FAR_FUTURE = T0 + timedelta(days=4)
 
 

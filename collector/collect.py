@@ -28,7 +28,7 @@ import psycopg
 
 # Reuse the app's API address and models
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
-from forecast import collect_forecast, TRIGGERED_BY_VALUES
+from forecast import TRIGGERED_BY_VALUES, collect_forecast
 from health import health
 from report import report
 from settle import settle

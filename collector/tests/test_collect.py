@@ -9,6 +9,7 @@ import pytest
 import collect
 import forecast
 
+
 @pytest.mark.parametrize("command", ["forecast", "settle", "health", "report"])
 def test_missing_database_url_exits_with_2(monkeypatch, capsys, command):
     monkeypatch.delenv("DATABASE_URL", raising=False)

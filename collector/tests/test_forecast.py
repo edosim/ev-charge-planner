@@ -13,7 +13,6 @@ import forecast
 from helpers import HALF_HOUR, NOW, RESPONSE, SLOT_0, SLOT_1, SLOT_2, fake_api, generate_slots, ok, slot
 from schemas import ForecastResponse
 
-
 RESPONSE_WITH_GAP = {"data": [slot(SLOT_0, 150), slot(SLOT_1, None), slot(SLOT_2, 130)]}
 INVALID_RESPONSE = {"data": [{"to": "2026-12-14T22:00Z"}]}   # missing "from" and "intensity"
 

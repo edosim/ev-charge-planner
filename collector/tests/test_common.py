@@ -8,8 +8,8 @@ import psycopg
 import pytest
 
 import common
-from helpers import NOW, RESPONSE, fake_api, ok
 import neso
+from helpers import NOW, RESPONSE, fake_api, ok
 
 
 def test_retries_server_errors_then_succeeds():

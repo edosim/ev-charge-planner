@@ -2,17 +2,15 @@
 
 using httpx.MockTransport"""
 
-import pytest
-
-
 import asyncio
+from datetime import UTC, datetime
+
 import httpx
-from datetime import datetime, timezone
+import pytest
 from pydantic import ValidationError
 
-from planner import fetch_forecast
 from helpers import T0
-                  
+from planner import fetch_forecast
 
 TEST_RESPONSE = {
     'data': [
@@ -42,8 +40,8 @@ def test_parses_response_and_excludes_all_after_missing_forecasts():
 
     assert len(slots) == 2
     assert [s.intensity.forecast for s in slots] == [50, 100]
-    assert slots[0].start == datetime(2026, 10, 27, 12, 0, tzinfo=timezone.utc)
-    assert slots[0].end == datetime(2026, 10, 27, 12, 30, tzinfo=timezone.utc)
+    assert slots[0].start == datetime(2026, 10, 27, 12, 0, tzinfo=UTC)
+    assert slots[0].end == datetime(2026, 10, 27, 12, 30, tzinfo=UTC)
     assert slots[1].intensity.index == "low"
 
 def test_calls_the_48h_forecast_endpoint_and_uses_given_time():

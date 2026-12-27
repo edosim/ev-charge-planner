@@ -3,7 +3,7 @@
 import sys
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
 import psycopg
@@ -12,7 +12,13 @@ from pydantic import BaseModel, ConfigDict
 
 from common import db_is_transient, with_retries
 from summary import (
-    failure_summary, fmt_duration, fmt_moment, group_halfhours, ranges_as_markdown, retry_note, write_summary,
+    failure_summary,
+    fmt_duration,
+    fmt_moment,
+    group_halfhours,
+    ranges_as_markdown,
+    retry_note,
+    write_summary,
 )
 
 MIN_SNAPSHOTS_24H = 44                    # of 48 expected: up to 4 missed runs a day
@@ -176,7 +182,7 @@ def health(
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     """Check that collection is on track. Returns the exit code."""
-    checked_at = now or datetime.now(timezone.utc)
+    checked_at = now or datetime.now(UTC)
 
     def read() -> Health:
         with psycopg.connect(database_url, autocommit=True, connect_timeout=15) as conn:

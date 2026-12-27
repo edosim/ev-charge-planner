@@ -5,7 +5,7 @@ Fixtures live in conftest.py.
 """
 
 from collections.abc import Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 
@@ -36,8 +36,8 @@ def generate_slots(start: datetime, forecasts: int | Sequence[int | None]) -> li
         return [slot(start + HALF_HOUR * n, 150) for n in range(forecasts)]
     return [slot(start + HALF_HOUR * n, f) for n, f in enumerate(forecasts)]
 
-NOW = datetime(2026, 12, 14, 22, 7, 15, tzinfo=timezone.utc)
-SLOT_0 = datetime(2026, 12, 14, 22, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 14, 22, 7, 15, tzinfo=UTC)
+SLOT_0 = datetime(2026, 12, 14, 22, 0, tzinfo=UTC)
 SLOT_1 = SLOT_0 + HALF_HOUR
 SLOT_2 = SLOT_0 + HALF_HOUR * 2
 

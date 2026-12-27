@@ -6,20 +6,19 @@ Tests that use `collector_url` and `analyst_url` need the local Postgres (see co
 
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import psycopg
-from pydantic import ValidationError
 import pytest
+from pydantic import ValidationError
 
 import forecast
 import health
 import settle
-from schemas import ForecastResponse
 from helpers import HALF_HOUR, SLOT_0, generate_slots, slot
+from schemas import ForecastResponse
 
-
-HEALTH_NOW = datetime(2026, 12, 16, 4, 47, tzinfo=timezone.utc)
+HEALTH_NOW = datetime(2026, 12, 16, 4, 47, tzinfo=UTC)
 GOOD = health.Health(
     snapshots=48,
     biggest_gap=timedelta(minutes=31),
@@ -52,7 +51,7 @@ def test_each_problem_is_reported(change, words):
     assert any(words in c.message for c in checks if c.result == "❌")
 
 def test_missing_actuals_are_only_a_warning():
-    missing_actuals = [datetime(2026, 12, 20, 18, 0, tzinfo=timezone.utc) + HALF_HOUR * i for i in range(3)]
+    missing_actuals = [datetime(2026, 12, 20, 18, 0, tzinfo=UTC) + HALF_HOUR * i for i in range(3)]
     checks = health.evaluate(GOOD.model_copy(update={"missing_actuals": missing_actuals}))
 
     assert [c.result for c in checks] == ["✅"] * 6 + ["⚠️"]
@@ -88,7 +87,7 @@ def every_half_hour(until, hours=24):
 
 
 def test_health_passes_on_a_normal_day(collector_url, analyst_url, capsys):
-    fill(collector_url, every_half_hour(HEALTH_NOW), settled_until=datetime(2026, 12, 16, 3, 0, tzinfo=timezone.utc))
+    fill(collector_url, every_half_hour(HEALTH_NOW), settled_until=datetime(2026, 12, 16, 3, 0, tzinfo=UTC))
     assert health.health(analyst_url, now=HEALTH_NOW) == 0
     out = capsys.readouterr()
     assert "48 snapshots" in out.out
@@ -97,22 +96,22 @@ def test_health_passes_on_a_normal_day(collector_url, analyst_url, capsys):
 
 def test_health_fails_when_runs_are_missing(collector_url, analyst_url, capsys):
     runs = [t for t in every_half_hour(HEALTH_NOW) if not (12 <= t.hour < 14)]   # 4 runs missing
-    fill(collector_url, runs, settled_until=datetime(2026, 12, 16, 3, 0, tzinfo=timezone.utc))
+    fill(collector_url, runs, settled_until=datetime(2026, 12, 16, 3, 0, tzinfo=UTC))
     assert health.health(analyst_url, now=HEALTH_NOW) == 1
     err = capsys.readouterr().err
     assert "A gap of" in err
 
 
 def test_health_fails_when_settle_has_stopped(collector_url, analyst_url, capsys):
-    fill(collector_url, every_half_hour(HEALTH_NOW), settled_until=datetime(2026, 12, 14, 3, 0, tzinfo=timezone.utc))
+    fill(collector_url, every_half_hour(HEALTH_NOW), settled_until=datetime(2026, 12, 14, 3, 0, tzinfo=UTC))
     assert health.health(analyst_url, now=HEALTH_NOW) == 1
     assert "settle may not be running" in capsys.readouterr().err
 
 
 def test_health_warns_about_missing_actuals_without_failing(collector_url, analyst_url, capsys):
-    hole = datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc)
+    hole = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
     fill(collector_url, every_half_hour(HEALTH_NOW),
-         settled_until=datetime(2026, 12, 16, 3, 0, tzinfo=timezone.utc), missing_actual=hole)
+         settled_until=datetime(2026, 12, 16, 3, 0, tzinfo=UTC), missing_actual=hole)
     assert health.health(analyst_url, now=HEALTH_NOW) == 0
     assert "Warning: 1 half-hour(s) in the last 7 days have no actual value." in capsys.readouterr().err
 
@@ -123,7 +122,7 @@ def test_health_warns_about_missing_actuals_without_failing(collector_url, analy
 ])
 def test_only_newest_snapshot_is_not_complete(collector_url, analyst_url, capsys, slot_count, message):
     newest, *earlier = every_half_hour(HEALTH_NOW)
-    settled_until = datetime(2026, 12, 16, 3, 0, tzinfo=timezone.utc)
+    settled_until = datetime(2026, 12, 16, 3, 0, tzinfo=UTC)
     fill(collector_url, earlier, settled_until)
     fill(collector_url, [newest], settled_until, slot_count=slot_count)
 
@@ -151,7 +150,7 @@ def test_unhealthy_day_shows_problem_first():
 
 
 def test_summary_shows_range_of_missing_actuals():
-    missing_actuals = [datetime(2026, 12, 20, 23, 0, tzinfo=timezone.utc) + HALF_HOUR * i for i in range(3)]
+    missing_actuals = [datetime(2026, 12, 20, 23, 0, tzinfo=UTC) + HALF_HOUR * i for i in range(3)]
     checks = health.evaluate(GOOD.model_copy(update={"missing_actuals": missing_actuals}))
 
     lines = health.health_summary(RUN, checks, missing_actuals).splitlines()
@@ -181,8 +180,8 @@ def test_health_writes_summary_to_file(collector_url, analyst_url, tmp_path, mon
 
     fill(collector_url,
          every_half_hour(HEALTH_NOW),
-         settled_until=datetime(2026, 12, 16, 3, 0, tzinfo=timezone.utc),
-         missing_actual=datetime(2026, 12, 15, 23, 30, tzinfo=timezone.utc)
+         settled_until=datetime(2026, 12, 16, 3, 0, tzinfo=UTC),
+         missing_actual=datetime(2026, 12, 15, 23, 30, tzinfo=UTC)
     )
 
     assert health.health(analyst_url, now=HEALTH_NOW, sleep=lambda s: None) == 0
@@ -211,7 +210,7 @@ def test_unreachable_database_summary(tmp_path, monkeypatch):
 
 
 def test_summary_mentions_a_retry(collector_url, analyst_url, tmp_path, monkeypatch):
-    fill(collector_url, every_half_hour(HEALTH_NOW), settled_until=datetime(2026, 12, 16, 3, 0, tzinfo=timezone.utc))
+    fill(collector_url, every_half_hour(HEALTH_NOW), settled_until=datetime(2026, 12, 16, 3, 0, tzinfo=UTC))
     path = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
 

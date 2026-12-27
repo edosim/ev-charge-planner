@@ -1,37 +1,30 @@
 """Tests for the API: [functions]
 """
 
-import pytest
-from helpers import make_slots, T0, FAR_FUTURE
+from datetime import UTC, date, datetime, time, timedelta
 
-
-from datetime import datetime, date, time, timedelta, timezone
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
-from api import (
-    deadline_in_the_future,
-    deadline_in_forecast,
-    uk_deadline,
-    app,
-    get_client,
-    get_now,
-    UK
-)
-
+from api import app, deadline_in_forecast, deadline_in_the_future, get_client, get_now, uk_deadline
 from constants import (
-    MAX_CHARGE_KWH, MIN_CHARGE_KWH,
-    MAX_CHARGE_RATE_KW, MIN_CHARGE_RATE_KW,
+    MAX_CHARGE_KWH,
+    MAX_CHARGE_RATE_KW,
+    MIN_CHARGE_KWH,
+    MIN_CHARGE_RATE_KW,
     UK,
 )
+from helpers import FAR_FUTURE, T0, make_slots
+
 
 # ---- uk_deadline ------
 @pytest.mark.parametrize("date_deadline, expected",[
     pytest.param(date(2026, 6, 21),
-                 datetime(2026, 6, 21, 11, 0, tzinfo=timezone.utc),
+                 datetime(2026, 6, 21, 11, 0, tzinfo=UTC),
                  id="summer"),
     pytest.param(date(2025, 12, 21),
-                 datetime(2025, 12, 21, 12, 0, tzinfo=timezone.utc),
+                 datetime(2025, 12, 21, 12, 0, tzinfo=UTC),
                  id="winter"),
 ],)
 def test_uk_deadline_handles_clock_changes(date_deadline, expected):
@@ -50,12 +43,12 @@ def test_uk_raises_when_clocks_go_forward():
 def test_repeated_time_when_clocks_go_back_is_the_first():
     # clocks go back: 2am becomes 1am
     deadline = uk_deadline(date(2026, 10, 25), time(1, 30))
-    assert deadline.astimezone(timezone.utc) == datetime(2026, 10, 25, 0, 30, tzinfo=timezone.utc)
+    assert deadline.astimezone(UTC) == datetime(2026, 10, 25, 0, 30, tzinfo=UTC)
 
 
 def test_time_with_timezone_raises():
     date_deadline = date(2026, 11, 1)
-    time_deadline = time(12, 30, tzinfo=timezone.utc)
+    time_deadline = time(12, 30, tzinfo=UTC)
     with pytest.raises(ValueError, match="without a time zone"):
         uk_deadline(date_deadline, time_deadline)
 
@@ -83,14 +76,12 @@ def test_deadline_equal_last_slot_is_accepted():
 
 # ----- check deadline: in the past -------------
 def test_deadline_in_the_past_raises_error():
-    slots = (make_slots([50,]*30))
     deadline = T0 - timedelta(hours=1)
     with pytest.raises(ValueError, match="future"):
         deadline_in_the_future(deadline, now=T0)
 
 
 def test_deadline_now_raises_error():
-    slots = (make_slots([50,]*30))
     with pytest.raises(ValueError, match="future"):
         deadline_in_the_future(T0, now=T0)
 

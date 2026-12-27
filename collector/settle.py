@@ -4,7 +4,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Literal, Self
 
 import httpx
@@ -16,10 +16,17 @@ from common import db_is_transient, with_retries
 from neso import fetch_settled, http_is_transient
 from schemas import Slot
 from summary import (
-    HALF_HOUR, MAX_RANGES_SHOWN, failure_summary, fmt_halfhour, fmt_moment,
-    group_halfhours, ranges_as_markdown, retry_note, start_of_halfhour, write_summary,
+    HALF_HOUR,
+    MAX_RANGES_SHOWN,
+    failure_summary,
+    fmt_halfhour,
+    fmt_moment,
+    group_halfhours,
+    ranges_as_markdown,
+    retry_note,
+    start_of_halfhour,
+    write_summary,
 )
-
 
 SETTLE_LOOKBACK = timedelta(days=7)  # catches late-published actuals and several missed runs
 
@@ -68,7 +75,7 @@ class SettledResponse(BaseModel):
     @model_validator(mode="after")
     def check_ordered_and_not_overlapping(self) -> Self:
         """Check that slots are ordered and not overlapping in time."""
-        for previous, current in zip(self.data[:-1], self.data[1:]):
+        for previous, current in zip(self.data[:-1], self.data[1:], strict=True):
             if previous.end > current.start:
                 raise ValueError("Slots must be ordered and not overlap. The slot starting at "
                                  f"{previous.start:%Y-%m-%d %H:%M} UTC ends at {previous.end:%Y-%m-%d %H:%M} UTC, "
@@ -174,7 +181,7 @@ def settle(
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     """Fetch the last 7 days and store new or revised actuals. Returns the exit code."""
-    fetched_at = now or datetime.now(timezone.utc)
+    fetched_at = now or datetime.now(UTC)
     run = f"Fetched {fmt_moment(fetched_at)}."
     retried: list[str] = []
 

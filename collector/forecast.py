@@ -1,9 +1,9 @@
 """Functions for fetching and storing a forecast_snapshot, used in `collect.py`"""
 
-from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
 import sys
 import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -15,8 +15,16 @@ from common import db_is_transient, with_retries
 from neso import fetch_body, http_is_transient
 from schemas import ForecastResponse, Slot
 from summary import (
-    HALF_HOUR, failure_summary, fmt_duration, fmt_halfhour, fmt_moment,
-    group_halfhours, ranges_as_markdown, retry_note, start_of_halfhour, write_summary,
+    HALF_HOUR,
+    failure_summary,
+    fmt_duration,
+    fmt_halfhour,
+    fmt_moment,
+    group_halfhours,
+    ranges_as_markdown,
+    retry_note,
+    start_of_halfhour,
+    write_summary,
 )
 
 EXPECTED_SLOTS = 96                   # 48 hours, from the half-hour in progress
@@ -130,7 +138,7 @@ def collect_forecast(
 ) -> int:
     """Fetch the forecast and store it. Returns the exit code."""
     # Taken once and reused by every retry, so a retried insert hits ON CONFLICT.
-    fetched_at = now or datetime.now(timezone.utc)
+    fetched_at = now or datetime.now(UTC)
 
     run = f"{fmt_moment(fetched_at)}, by `{runner}`, triggered by `{triggered_by}`."
     retried: list[str] = []
