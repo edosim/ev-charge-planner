@@ -1,0 +1,22 @@
+required-version = "==0.17.8"
+target-version = "py311"
+line-length = 120
+src = ["backend", "backend/tests", "collector", "collector/tests", "db", "db/tests", "analysis"]
+
+[lint]
+select = [
+    "E", "W",  # style
+    "F",       # unused or undefined names
+    "I",       # import order
+    "B",       # likely bugs
+    "UP",      # newer Python syntax
+    "DTZ",     # dates and times without a time zone
+]
+ignore = ["E501"]  # long lines: the formatter already wraps what it can
+
+[lint.flake8-bugbear]
+# FastAPI needs these calls as default values
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
+
+[lint.per-file-ignores]
+"analysis/**" = ["DTZ"]  # starts from plain dates, and adds the time zone itself
