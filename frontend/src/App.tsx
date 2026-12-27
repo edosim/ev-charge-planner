@@ -7,14 +7,10 @@ import { describeError } from './errors'
 import {
   MAX_CHARGE_KWH, MAX_CHARGE_RATE_KW,
   MIN_CHARGE_KWH, MIN_CHARGE_RATE_KW,
-  STEP_CHARGE_KWH, STEP_CHARGE_RATE_KW,
 } from './limits'
 
 // create type for the two modes
 type Mode = 'discrete' | 'continuous'
-
-
-
 
 
 function App() {
@@ -94,7 +90,7 @@ function App() {
           <input
             type="number"
             min={MIN_CHARGE_KWH}
-            step={STEP_CHARGE_KWH}
+            step="any"
             max={MAX_CHARGE_KWH}
             value={chargeNeeded}
             onChange={(e) => setChargeNeeded(e.target.value)}
@@ -107,7 +103,7 @@ function App() {
           <input
             type="number"
             min={MIN_CHARGE_RATE_KW}
-            step={STEP_CHARGE_RATE_KW}
+            step="any"
             max={MAX_CHARGE_RATE_KW}
             value={chargeRate}
             onChange={(e) => setChargeRate(e.target.value)}
