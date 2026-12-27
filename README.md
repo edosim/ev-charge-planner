@@ -19,7 +19,7 @@ EV Charge Planner is a live app for planning carbon-aware charging times for ele
 
 ## Results
 
-Between 01/10/2025 and 01/10/2026, EV Charge Planner would have reduced emissions by about 22%. Check out the analysis, including its limitations [here](analysis/README.md).
+Between 01/10/2025 and 01/10/2026, EV Charge Planner would have reduced emissions by an estimated 22%, planning with finalised forecasts. Check out the analysis, including its limitations [here](analysis/README.md).
 
 The current analysis plans with the final version of each forecast, because the Carbon Intensity API doesn't keep older ones, so the saving is likely overstated. To measure it with the forecast as it stood at plug-in time, a [forecast collector](collector/README.md) has been saving every forecast version since 15 December 2026.
 
@@ -55,7 +55,7 @@ Details are in [collector/README.md](collector/README.md).
 ## Design decisions
 
 
-- **Planning:** discrete mode picks the greenest half-hours, continuous mode finds the greenest unbroken block with a sliding window. Plans start at the next half-hour, and the last slot may be partial.
+- **Planning:** discrete mode picks the half-hours that give the lowest total emissions, and continuous mode finds the unbroken block with the lowest total emissions. Plans start at the next half-hour. The last slot may be partial, and is counted that way both when choosing the plan and reporting emissions.
 - **Validation:** Pydantic models check every request and forecast before the planner sees them, with the same limits at the endpoint and in the request model.
 - **Time:** deadlines are entered in UK time and handled in UTC, with clock changes handled explicitly.
 - **Testability:** the HTTP client and the current time are injected, so tests run against a fake API with a fixed clock.

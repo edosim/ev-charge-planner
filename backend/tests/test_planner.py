@@ -1,11 +1,11 @@
-"""Test for the charging planner: plan_charge, emissions_kg, get_smallest_window"""
+"""Test for the charging planner: plan_charge, emissions_kg, discrete_mode"""
 
 import random
 
 import pytest
 
 from helpers import make_slots, FAR_FUTURE
-from planner import discrete_mode, emissions_kg, plan_charge
+from planner import emissions_kg, plan_charge
 from schemas import ChargeRequest
 
 
@@ -115,8 +115,8 @@ def test_discrete_never_worse_than_continuous_never_worse_than_now(seed):
         discrete, *_ = plan_charge(slots, request_discrete)
 
         discrete_kg = emissions_kg(discrete, request_discrete)
-        continuous_kg = emissions_kg(continuous, request_continuous) + 1e-9
-        now_kg = emissions_kg(slots[:len(continuous)], request_continuous) + 2e-9
+        continuous_kg = emissions_kg(continuous, request_continuous)
+        now_kg = emissions_kg(slots[:len(continuous)], request_continuous)
 
         assert discrete_kg <= continuous_kg + 1e-9
         assert continuous_kg <= now_kg + 1e-9
