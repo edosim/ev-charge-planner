@@ -62,18 +62,17 @@ def deadline_in_the_future(deadline:datetime, now: datetime | None = None) -> No
 def deadline_in_forecast(deadline: datetime, slots: list[Slot]) -> None:
     """Check that the deadline is in the data from the Carbon Intensity API."""
     if deadline > slots[-1].end:
-        raise ValueError("Deadline must be within the next 48h "
-                         f"(before {slots[-1].end.astimezone(UK):%a %H:%M}).")
+        raise ValueError(f"Deadline is too late. The forecast data is available until {slots[-1].end.astimezone(UK):%a %H:%M}.")
 
 def uk_deadline(date_deadline: date, time_deadline: time) -> datetime:
     """Combines UK date and time into datetime object with UK timezone
-    
+
     Raises `ValueError` for a time with a timezone.
     Raises `ValueError` for a time skipped when the clocks go forward.
     A time that happens twice when the clocks go back means the first one."""
     if time_deadline.tzinfo is not None:
         raise ValueError("Give the time without a time zone: it is read as UK time.")
-    
+
     deadline = datetime.combine(date_deadline, time_deadline, tzinfo=UK)
     deadline_utc_uk = deadline.astimezone(timezone.utc).astimezone(UK)
     if deadline_utc_uk.replace(tzinfo=None) != deadline.replace(tzinfo=None):
@@ -81,7 +80,7 @@ def uk_deadline(date_deadline: date, time_deadline: time) -> datetime:
     return deadline
 
 # the endpoint
-@app.get("/schedule", 
+@app.get("/schedule",
          response_model=ScheduleResponse,
          summary="Plan a low-carbon charging schedule before a deadline",
          responses=SCHEDULE_RESPONSES
@@ -132,7 +131,7 @@ async def schedule(
         deadline = uk_deadline(deadline_date, deadline_time)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    
+
     request = ChargeRequest(
          charge_needed_kwh = charge_needed_kwh,
          charge_rate_kw = charge_rate_kw,
@@ -177,7 +176,7 @@ async def schedule(
                             emissions_kg=round(smart_kg,3),
                             charge_now_kg=round(now_kg,3),
                             saved_kg=round(saved_kg, 3), #same precision as two above
-                            charge_delivered_kwh=round(charge_delivered_kwh, 2), 
+                            charge_delivered_kwh=round(charge_delivered_kwh, 2),
                             fully_charged=fully_charged
     )
 
