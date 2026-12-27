@@ -86,11 +86,20 @@ def uk_deadline(date_deadline: date, time_deadline: time) -> datetime:
          responses=SCHEDULE_RESPONSES
          )
 async def schedule(
-    charge_needed_kwh: float = Query(gt=MIN_CHARGE_KWH, le=MAX_CHARGE_KWH, description=f"Energy needed for car in kWh. Must be more than {MIN_CHARGE_KWH} (so every plan has at least one half-hour) and at most {MAX_CHARGE_KWH}."),
+    charge_needed_kwh: float = Query(
+        gt=MIN_CHARGE_KWH, le=MAX_CHARGE_KWH, allow_inf_nan=False,
+        description=(f"Energy needed for car in kWh. Must be more than {MIN_CHARGE_KWH} "
+                     "(so every plan has at least one half-hour) and at most {MAX_CHARGE_KWH}.")
+    ),
     deadline_date: date = Query(description="Date when the car should finish charging, UK time, e.g. 2026-10-25"),
     deadline_time: time = Query(description="Time when the car should finish charging, UK time, e.g. 07:00"),
-    charge_rate_kw: float = Query(DEFAULT_CHARGE_RATE_KW, gt=MIN_CHARGE_RATE_KW, le=MAX_CHARGE_RATE_KW, description=f"Charge power in kW. Must be more than {MIN_CHARGE_RATE_KW} and at most {MAX_CHARGE_RATE_KW}."),
-    mode: Literal["discrete","continuous"] = Query("discrete", description="discrete: greenest individual half-hours, may be split up; continuous: greenest unbroken block"),
+    charge_rate_kw: float = Query(
+        DEFAULT_CHARGE_RATE_KW, gt=MIN_CHARGE_RATE_KW, le=MAX_CHARGE_RATE_KW, allow_inf_nan=False,
+        description=f"Charge power in kW. Must be more than {MIN_CHARGE_RATE_KW} and at most {MAX_CHARGE_RATE_KW}."
+    ),
+    mode: Literal["discrete","continuous"] = Query(
+        "discrete", description="discrete: greenest individual half-hours, may be split up; continuous: greenest unbroken block"
+    ),
     client: httpx.AsyncClient = Depends(get_client),
     now: datetime = Depends(get_now),
 ) -> ScheduleResponse:

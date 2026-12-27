@@ -78,7 +78,7 @@ DATA = [
     {"from": "2026-10-27T12:30Z", "to": "2026-10-27T13:00Z", "intensity": INTENSITY},
     {"from": "2026-10-27T13:00Z", "to": "2026-10-27T13:30Z", "intensity": INTENSITY},
     #half-hour gap
-    {"from": "2026-10-27T14:00Z", "to": "2026-10-27T14:30Z", "intensity": INTENSITY}, 
+    {"from": "2026-10-27T14:00Z", "to": "2026-10-27T14:30Z", "intensity": INTENSITY},
 ]
 
 def test_forecast_response_accepts_api_format():
@@ -156,6 +156,18 @@ def test_chargerequest_accepts_charge_and_charge_rate_boundary_values(field, val
 def test_chargerequest_rejects_invalid_input(bad_input):
     with pytest.raises(ValidationError):
         ChargeRequest.model_validate(VALID_CHARGE_REQUEST | bad_input)
+
+
+@pytest.mark.parametrize("bad_input",[
+    pytest.param({"charge_needed_kwh": float("nan")}, id="charge_needed_kwh is nan"),
+    pytest.param({"charge_needed_kwh": float("inf")}, id="charge_needed_kwh is inf"),
+    pytest.param({"charge_rate_kw": float("nan")}, id="charge_rate_kw is nan"),
+    pytest.param({"charge_rate_kw": float("inf")}, id="charge_rate_kw is inf"),
+])
+def test_nan_and_inf_are_rejected_as_such(bad_input):
+    with pytest.raises(ValidationError, match="finite number"):
+        ChargeRequest.model_validate(VALID_CHARGE_REQUEST | bad_input)
+
 
 def test_chargerequest_is_frozen():
     request = ChargeRequest.model_validate(VALID_CHARGE_REQUEST)

@@ -245,7 +245,7 @@ def test_deadline_past_last_slot_when_not_in_48h_raises_422_and_shows_last_time(
     assert "until Tue 22:00." in response.json()["detail"]
 
 
-# --------- test min and max charge needed and charge rate -----
+# --------- test min and max charge needed and charge rate + nan and inf-----
 @pytest.mark.parametrize("param",[
     pytest.param({"charge_needed_kwh": MAX_CHARGE_KWH}, id="charge_needed_kwh at max"),
     pytest.param({"charge_rate_kw": MAX_CHARGE_RATE_KW}, id="charge_rate_kw at max"),
@@ -272,11 +272,23 @@ def test_charge_needed_kwh_just_above_minimum_gives_one_slot(client):
     pytest.param({"charge_rate_kw": MIN_CHARGE_RATE_KW}, id="charge_rate_kw at min"),
     pytest.param({"charge_rate_kw": MAX_CHARGE_RATE_KW + 1e-6}, id="charge_rate_kw above max"),
 ],)
-def test_bad_charge_and_charge_rate_boundary_values_raises_422(client, bad_param):
+def test_bad_charge_and_charge_rate_boundary_values_raise_422(client, bad_param):
     fake_server()
-    response = client.get("/schedule",params=query_params(10,**bad_param))
+    response = client.get("/schedule", params=query_params(10,**bad_param))
     assert response.status_code == 422
 
+
+@pytest.mark.parametrize("bad_param",[
+    pytest.param({"charge_needed_kwh": float("nan")}, id="charge_needed_kwh is nan"),
+    pytest.param({"charge_needed_kwh": float("inf")}, id="charge_needed_kwh is inf"),
+    pytest.param({"charge_rate_kw": float("nan")}, id="charge_rate_kw is nan"),
+    pytest.param({"charge_rate_kw": float("inf")}, id="charge_rate_kw is inf"),
+])
+def test_nan_and_inf_input_raise_422_as_such(client, bad_param):
+    fake_server()
+    response = client.get("/schedule", params=query_params(10, **bad_param))
+    assert response.status_code == 422
+    assert "finite number" in response.json()["detail"][0]["msg"]
 
 
 # --------- bad mode ---------
