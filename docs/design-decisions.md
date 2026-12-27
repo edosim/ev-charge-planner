@@ -40,3 +40,4 @@ The reasoning behind the main choices in EV Charge Planner. The [README](../READ
 - **One container.** FastAPI serves both the API and the built React page and the page and API share an origin.
 - **Docker image.** A multi-stage build ships only Python and the built page, and runs as a non-root user.
 - **Cloud Run.** The service runs as an account with no permissions, scales to zero, is capped at one instance, and has a spend cap.
+- **Continuous deployment.** After a merge to main, GitHub Actions deploys the app if all tests pass and something in the image changed. The new version gets visitors only after its page responds at a test address. GitHub signs in with Workload Identity Federation, so no key is stored, and Google accepts only this repository's main branch. The deployer account can only push images to one repository and update this one service.
