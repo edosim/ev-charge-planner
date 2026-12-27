@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ScheduleResponse } from './types'
-import { formatUk } from './time'
+import { formatUk, ukTomorrow } from './time'
 import ForecastChart from './ForecastChart'
 import { describePlan, groupSlots, formatKg } from './plan'
 import { describeError } from './errors'
@@ -17,7 +17,7 @@ function App() {
   // Creates place to write input(default), with its name and the function allowed to change it
   // equivalent to python's unpacking: a, b = ...
   const [chargeNeeded, setChargeNeeded] = useState('20')
-  const [deadlineDate, setDeadlineDate] = useState('')
+  const [deadlineDate, setDeadlineDate] = useState(() => ukTomorrow())
   const [deadlineTime, setDeadlineTime] = useState('07:00')
   const [chargeRate, setChargeRate] = useState('7')
   // <> tell it what it can hold
