@@ -60,7 +60,7 @@ def test_time_with_timezone_raises():
         uk_deadline(date_deadline, time_deadline)
 
 
-# ----- check deadline: after 48h -------------
+# ----- check deadline: after deadline -------------
 
 def test_deadline_in_range_is_accepted():
     slots = (make_slots([50,]*30))
@@ -231,18 +231,18 @@ def test_deadline_in_past_raises_422(client):
 
 
 def test_deadline_past_last_slot_raises_422(client):
-    fake_server()
-    response = client.get("/schedule",params=query_params(50))
+    fake_server(forecasts=[50] * 20)
+    response = client.get("/schedule",params=query_params(20))
     assert response.status_code == 422
     assert "Deadline is too late" in response.json()["detail"]
 
 
 def test_deadline_past_last_slot_when_not_in_48h_raises_422_and_shows_last_time(client):
     fake_server(forecasts=[50] * 20)
-    response = client.get("/schedule",params=query_params(50))
+    response = client.get("/schedule",params=query_params(20))
     assert response.status_code == 422
     assert "Deadline is too late" in response.json()["detail"]
-    assert "until Tue 22:00." in response.json()["detail"]
+    assert "until Tue 22:00 UK time." in response.json()["detail"]
 
 
 # --------- test min and max charge needed and charge rate + nan and inf-----

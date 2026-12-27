@@ -62,7 +62,7 @@ def deadline_in_the_future(deadline:datetime, now: datetime | None = None) -> No
 def deadline_in_forecast(deadline: datetime, slots: list[Slot]) -> None:
     """Check that the deadline is in the data from the Carbon Intensity API."""
     if deadline > slots[-1].end:
-        raise ValueError(f"Deadline is too late. The forecast data is available until {slots[-1].end.astimezone(UK):%a %H:%M}.")
+        raise ValueError(f"Deadline is too late. The forecast data is available until {slots[-1].end.astimezone(UK):%a %H:%M} UK time.")
 
 def uk_deadline(date_deadline: date, time_deadline: time) -> datetime:
     """Combines UK date and time into datetime object with UK timezone
@@ -89,7 +89,7 @@ async def schedule(
     charge_needed_kwh: float = Query(
         gt=MIN_CHARGE_KWH, le=MAX_CHARGE_KWH, allow_inf_nan=False,
         description=(f"Energy needed for car in kWh. Must be more than {MIN_CHARGE_KWH} "
-                     "(so every plan has at least one half-hour) and at most {MAX_CHARGE_KWH}.")
+                     f"(so every plan has at least one half-hour) and at most {MAX_CHARGE_KWH}.")
     ),
     deadline_date: date = Query(description="Date when the car should finish charging, UK time, e.g. 2026-10-25"),
     deadline_time: time = Query(description="Time when the car should finish charging, UK time, e.g. 07:00"),
