@@ -44,12 +44,7 @@ def test_emissions_kg_of_empty_plan_is_zero():
 )
 @pytest.mark.parametrize("mode", ["discrete", "continuous"])
 def test_plan_uses_correct_number_of_slots(charge_needed_kwh, charge_rate_kw, expected_slots, mode):
-    slots = make_slots(
-        [
-            50,
-        ]
-        * 30
-    )
+    slots = make_slots([50] * 30)
     request = ChargeRequest(
         charge_needed_kwh=charge_needed_kwh, charge_rate_kw=charge_rate_kw, deadline=FAR_FUTURE, mode=mode
     )

@@ -161,10 +161,7 @@ def test_chargerequest_converts_to_utc():
     "params_to_change, slots_needed_expected",
     [
         ({"charge_needed_kwh": 20.5, "charge_rate_kw": 7.0}, 6),  # 5.86 same as test valid request but here for clarity
-        (
-            {"charge_needed_kwh": 2.1, "charge_rate_kw": 0.7},
-            6,
-        ),  # 6.0(0)1 is 6 floating-point error should not be rounded up
+        ({"charge_needed_kwh": 2.1, "charge_rate_kw": 0.7}, 6),  # 6.0(0)1 is 6 floating-point error is not rounded up
         ({"charge_needed_kwh": 28, "charge_rate_kw": 7}, 8),  # exact fit
     ],
 )

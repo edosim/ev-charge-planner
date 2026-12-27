@@ -35,6 +35,5 @@ def http_is_transient(exc: Exception) -> bool:
     if isinstance(exc, httpx.HTTPStatusError):
         status = exc.response.status_code
         return status == 429 or status >= 500
-    return isinstance(
-        exc, httpx.TransportError
-    )  # the server did not answer: no network, timeout, connection dropped...
+    # the server did not answer: no network, timeout, connection dropped...
+    return isinstance(exc, httpx.TransportError)
