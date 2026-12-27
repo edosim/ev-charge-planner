@@ -59,7 +59,7 @@ Details are in [collector/README.md](collector/README.md).
 - **Validation:** Pydantic models check every request and forecast before the planner sees them, with the same limits at the endpoint and in the request model.
 - **Time:** deadlines are entered in UK time and handled in UTC, with clock changes handled explicitly.
 - **Testability:** the HTTP client and the current time are injected, so tests run against a fake API with a fixed clock.
-- **Deployment:** one container serves both the API and the page, on Cloud Run with no permissions and scaling to zero.
+- **Deployment:** one container serves both the API and the page, on Cloud Run with no permissions and scaling to zero. Merges to main that change the app are deployed by GitHub Actions once all tests pass.
 - **Data collection:** the collector reuses the app's Pydantic models, keeps each raw response next to the parsed tables, and retries never store anything twice. Its decisions are listed in [collector/README.md](collector/README.md#design-decisions).
 
 The detailed description of each is in [docs/design-decisions.md](docs/design-decisions.md).
