@@ -1,4 +1,4 @@
-import math  #for ceil
+import math  # for ceil
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Self
 
@@ -22,28 +22,26 @@ from constants import (
 # Carbon Intensity API models
 class Intensity(BaseModel):
     """Carbon intensity of one half-hour, as given by the Carbon Intensity API"""
+
     model_config = ConfigDict(frozen=True)
 
     forecast: int | None = Field(
         ge=0, description="Forecast carbon intensity, gCO₂/kWh. Never null in this API's responses."
     )
     actual: int | None = Field(
-        None, description="Measured carbon intensity, gCO₂/kWh. Null until the half-hour is over, so usually null in this API's responses."
+        None,
+        description="Measured carbon intensity, gCO₂/kWh. Null until the half-hour is over, so usually null in this API's responses.",
     )
-    index: str | None =  Field(
-        None, description='Upstream band, e.g. "low" or "high". Passed through unchecked.'
-    )
+    index: str | None = Field(None, description='Upstream band, e.g. "low" or "high". Passed through unchecked.')
+
 
 class Slot(BaseModel):
     """One half-hour of the forecast"""
+
     model_config = ConfigDict(frozen=True)
 
-    start: AwareDatetime = Field(
-        alias="from", description="Start of the half-hour, UTC."
-    )
-    end: AwareDatetime = Field(
-        alias="to", description="End of the half-hour, UTC."
-    )
+    start: AwareDatetime = Field(alias="from", description="Start of the half-hour, UTC.")
+    end: AwareDatetime = Field(alias="to", description="End of the half-hour, UTC.")
     intensity: Intensity = Field(description="Carbon intensity of this half-hour.")
 
     @field_validator("start", "end")
@@ -56,8 +54,9 @@ class Slot(BaseModel):
     def check_half_hour(self) -> Self:
         """Checks that slot end is exactly 30 min after start."""
         if self.end - self.start != timedelta(minutes=30):
-            raise ValueError("A slot must be 30 minutes long. "
-                             f"Got {(self.end - self.start).total_seconds()/60} minutes")
+            raise ValueError(
+                f"A slot must be 30 minutes long. Got {(self.end - self.start).total_seconds() / 60} minutes"
+            )
         return self
 
     @property
@@ -67,19 +66,21 @@ class Slot(BaseModel):
             raise ValueError(f"Slot starting {self.start} has no forecast")
         return self.intensity.forecast
 
+
 class ForecastResponse(BaseModel):
     data: list[Slot]
 
     @model_validator(mode="after")
     def check_consecutive(self) -> Self:
         """Check that a slot end time is the same as the next's start time"""
-        for previous, current in zip(self.data[:-1],self.data[1:], strict=True):
+        for previous, current in zip(self.data[:-1], self.data[1:], strict=True):
             if previous.end != current.start:
-                raise ValueError("Slots must be consecutive. Found a gap after "
-                                 f"{previous.end:%Y-%m-%d %H:%M} UTC")
+                raise ValueError(f"Slots must be consecutive. Found a gap after {previous.end:%Y-%m-%d %H:%M} UTC")
         return self
 
+
 # API request models
+
 
 class ChargeRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -100,13 +101,13 @@ class ChargeRequest(BaseModel):
         """Number of half-hour needed to charge, rounded up"""
         half_hours = self.charge_needed_kwh / self.charge_rate_kw * 2
         # round first to remove floating-point noise e.g. 2.1/0.7*2 = 6.0(0)01
-        return math.ceil(round(half_hours,6))
+        return math.ceil(round(half_hours, 6))
 
 
 # Endpoint
 def _example_slot(start: str, end: str, forecast: int, index: str) -> dict[str, Any]:
-    return {"from": start, "to": end,
-            "intensity": {"forecast": forecast, "actual": None, "index": index}}
+    return {"from": start, "to": end, "intensity": {"forecast": forecast, "actual": None, "index": index}}
+
 
 SCHEDULE_RESPONSE_EXAMPLE: dict[str, Any] = {
     "slots": [
@@ -119,20 +120,20 @@ SCHEDULE_RESPONSE_EXAMPLE: dict[str, Any] = {
         _example_slot("2026-12-09T23:00:00Z", "2026-12-09T23:30:00Z", 90, "low"),
         _example_slot("2026-12-09T23:30:00Z", "2026-12-10T00:00:00Z", 80, "low"),
     ],
-    "emissions_kg": 0.595,        # 3.5 × (90 + 80) g
-    "charge_now_kg": 1.015,       # 3.5 × (150 + 140) g
+    "emissions_kg": 0.595,  # 3.5 × (90 + 80) g
+    "charge_now_kg": 1.015,  # 3.5 × (150 + 140) g
     "saved_kg": 0.42,
     "charge_delivered_kwh": 7.0,
     "fully_charged": True,
 }
 
+
 class ScheduleResponse(BaseModel):
     """The charging plan and its CO₂ figures."""
+
     model_config = ConfigDict(json_schema_extra={"examples": [SCHEDULE_RESPONSE_EXAMPLE]})
 
-    slots: list[Slot] = Field(
-        description="Half-hours chosen for charging, in time order."
-    )
+    slots: list[Slot] = Field(description="Half-hours chosen for charging, in time order.")
     forecast: list[Slot] = Field(
         description="Every forecast half-hour from the next one onwards, including those after the deadline."
     )
@@ -152,11 +153,12 @@ class ScheduleResponse(BaseModel):
         description="False if too few half-hours fit before the deadline to deliver the full charge."
     )
 
+
 class ErrorMessage(BaseModel):
     detail: str = Field(description="What went wrong.")
 
+
 class ValidationErrorMessage(BaseModel):
     detail: str | list[dict[str, Any]] = Field(
-        description="A list of field errors for invalid parameters, "
-                    "or a message for a problem with the deadline."
+        description="A list of field errors for invalid parameters, or a message for a problem with the deadline."
     )

@@ -29,6 +29,7 @@ def test_unknown_trigger_exits_with_2_before_fetching(monkeypatch, capsys, trigg
     assert collect.main(["forecast"]) == 2
     assert "TRIGGER" in capsys.readouterr().err
 
+
 @pytest.mark.parametrize("command", ["health", "report"])
 def test_operational_error_does_not_expose_host(monkeypatch, capsys, command):
     monkeypatch.setenv("DATABASE_URL", "host=invalid.invalid")

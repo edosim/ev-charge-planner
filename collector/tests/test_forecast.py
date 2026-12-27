@@ -14,7 +14,8 @@ from helpers import HALF_HOUR, NOW, RESPONSE, SLOT_0, SLOT_1, SLOT_2, fake_api, 
 from schemas import ForecastResponse
 
 RESPONSE_WITH_GAP = {"data": [slot(SLOT_0, 150), slot(SLOT_1, None), slot(SLOT_2, 130)]}
-INVALID_RESPONSE = {"data": [{"to": "2026-12-14T22:00Z"}]}   # missing "from" and "intensity"
+INVALID_RESPONSE = {"data": [{"to": "2026-12-14T22:00Z"}]}  # missing "from" and "intensity"
+
 
 def stored(url):
     """Everything the collector stored: snapshots, values and raw bodies."""
@@ -30,13 +31,16 @@ def stored(url):
 
 def test_stores_snapshot_slots_and_raw_body(collector_url):
     transport, _ = fake_api(ok())
-    assert forecast.collect_forecast(
-        collector_url,
-        runner="test",
-        triggered_by="cron-job.org",
-        now=NOW,
-        transport=transport,
-    ) == 0
+    assert (
+        forecast.collect_forecast(
+            collector_url,
+            runner="test",
+            triggered_by="cron-job.org",
+            now=NOW,
+            transport=transport,
+        )
+        == 0
+    )
 
     snapshots, values, raws = stored(collector_url)
     assert snapshots == [(NOW, "test", "cron-job.org", 2, SLOT_0)]
@@ -46,13 +50,16 @@ def test_stores_snapshot_slots_and_raw_body(collector_url):
 
 def test_slots_after_a_missing_forecast_are_stored(collector_url, capsys):
     transport, _ = fake_api(ok(RESPONSE_WITH_GAP))
-    assert forecast.collect_forecast(
-        collector_url,
-        runner="test",
-        triggered_by="manual",
-        now=NOW,
-        transport=transport,
-    ) == 0
+    assert (
+        forecast.collect_forecast(
+            collector_url,
+            runner="test",
+            triggered_by="manual",
+            now=NOW,
+            transport=transport,
+        )
+        == 0
+    )
     assert f"skipped 1 slot(s) without a forecast: {SLOT_1:%Y-%m-%d %H:%M}" in capsys.readouterr().err
 
     snapshots, values, raws = stored(collector_url)
@@ -61,23 +68,29 @@ def test_slots_after_a_missing_forecast_are_stored(collector_url, capsys):
     assert raws == [(RESPONSE_WITH_GAP,)]
 
 
-@pytest.mark.parametrize(("body", "message"), [
-    (INVALID_RESPONSE, "failed validation"),
-    ({"data": [slot(SLOT_0, 150), slot(SLOT_2, 130)]}, "failed validation"),   # 22:30 missing
-    ({"data": [slot(SLOT_0, None)]}, "no slots with a forecast"),
-    ({"data": []}, "no slots with a forecast"),
-])
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (INVALID_RESPONSE, "failed validation"),
+        ({"data": [slot(SLOT_0, 150), slot(SLOT_2, 130)]}, "failed validation"),  # 22:30 missing
+        ({"data": [slot(SLOT_0, None)]}, "no slots with a forecast"),
+        ({"data": []}, "no slots with a forecast"),
+    ],
+)
 def test_unusable_response_is_kept_raw_and_the_run_fails(collector_url, capsys, body, message):
     transport, requests = fake_api(ok(body))
-    assert forecast.collect_forecast(
-        collector_url,
-        runner="test",
-        triggered_by="manual",
-        now=NOW,
-        transport=transport,
-    ) == 1
+    assert (
+        forecast.collect_forecast(
+            collector_url,
+            runner="test",
+            triggered_by="manual",
+            now=NOW,
+            transport=transport,
+        )
+        == 1
+    )
     assert message in capsys.readouterr().err
-    assert len(requests) == 1                     # bad data is not retried
+    assert len(requests) == 1  # bad data is not retried
 
     snapshots, values, raws = stored(collector_url)
     assert snapshots == [(NOW, "test", "manual", 0, None)]
@@ -112,14 +125,15 @@ def test_other_runner_at_same_time_is_a_separate_snapshot(collector_url):
 def test_triggered_by_values_match_the_database_check(collector_url):
     with psycopg.connect(collector_url) as conn:
         check = conn.execute(
-            "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
-            " WHERE conname = 'triggered_by_known'"
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'triggered_by_known'"
         ).fetchone()
     assert check is not None
     # Expected: "CHECK ((triggered_by = ANY (ARRAY['manual'::text, 'schedule'::text, 'cron-job.org'::text])))"
     assert set(check[0].split("'")[1::2]) == set(forecast.TRIGGERED_BY_VALUES)
 
+
 # --- Summary markdown ---
+
 
 def split_slots(raw):
     """Parse slots as collect_forecast does. Those with a forecast, and the start times of those without."""
@@ -136,27 +150,38 @@ RESPONSE_WITH_NULL = {"data": generate_slots(SLOT_0, [150] * 10 + [None] + [140]
 
 STORED = "## ✅ Forecast stored"
 SOME_MISSING = "## ⚠️ Forecast stored, some missing"
-@pytest.mark.parametrize(("slots", "heading"), [
-    (generate_slots(SLOT_0, 96), STORED),
-    (generate_slots(SLOT_0 - HALF_HOUR, 97), STORED),   # with extra past slot
-    (generate_slots(SLOT_0, 84), STORED),               # exactly 6h short
-    (generate_slots(SLOT_0, 83), SOME_MISSING),         # just over 6 h
-    (generate_slots(SLOT_0, 10), SOME_MISSING),         # well over 6 h
-    (RESPONSE_WITH_NULL["data"], SOME_MISSING),         # null in the middle
-    (generate_slots(SLOT_0 - HALF_HOUR, [None] + [150] * 96), STORED),  # null in extra past slot
-])
+
+
+@pytest.mark.parametrize(
+    ("slots", "heading"),
+    [
+        (generate_slots(SLOT_0, 96), STORED),
+        (generate_slots(SLOT_0 - HALF_HOUR, 97), STORED),  # with extra past slot
+        (generate_slots(SLOT_0, 84), STORED),  # exactly 6h short
+        (generate_slots(SLOT_0, 83), SOME_MISSING),  # just over 6 h
+        (generate_slots(SLOT_0, 10), SOME_MISSING),  # well over 6 h
+        (RESPONSE_WITH_NULL["data"], SOME_MISSING),  # null in the middle
+        (generate_slots(SLOT_0 - HALF_HOUR, [None] + [150] * 96), STORED),  # null in extra past slot
+    ],
+)
 def test_stored_summary_has_the_right_heading(slots, heading):
     lines = forecast.stored_summary(RUN, NOW, 1234, *split_slots(slots)).splitlines()
 
     assert lines[0] == heading
 
 
-@pytest.mark.parametrize(("slots", "gap"), [
-    (generate_slots(SLOT_0, 96), []),  # All slots
-    (generate_slots(SLOT_0, [150] * 10 + [None] + [140] * (96 - 11)), [SLOT_0 + 10 * HALF_HOUR]),  # None in the middle
-    (generate_slots(SLOT_0 - HALF_HOUR, [None] + [150] * 96), []),  # None in extra past slot
-    (generate_slots(SLOT_0, [150] * 95 + [None]), [SLOT_0 + 95 * HALF_HOUR]),  # None at the end
-])
+@pytest.mark.parametrize(
+    ("slots", "gap"),
+    [
+        (generate_slots(SLOT_0, 96), []),  # All slots
+        (
+            generate_slots(SLOT_0, [150] * 10 + [None] + [140] * (96 - 11)),
+            [SLOT_0 + 10 * HALF_HOUR],
+        ),  # None in the middle
+        (generate_slots(SLOT_0 - HALF_HOUR, [None] + [150] * 96), []),  # None in extra past slot
+        (generate_slots(SLOT_0, [150] * 95 + [None]), [SLOT_0 + 95 * HALF_HOUR]),  # None at the end
+    ],
+)
 def test_missing_halfhours_are_found(slots, gap):
     slots, _ = split_slots(slots)
 
@@ -220,9 +245,9 @@ def test_each_outcome_writes_its_heading(collector_url, tmp_path, monkeypatch):
 
     runs = [
         (FULL_RESPONSE, NOW),
-        (FULL_RESPONSE, NOW),       # same time, already stored
+        (FULL_RESPONSE, NOW),  # same time, already stored
         (INVALID_RESPONSE, NOW),
-        (RESPONSE_WITH_NULL, NOW + timedelta(seconds=1))
+        (RESPONSE_WITH_NULL, NOW + timedelta(seconds=1)),
     ]
     for body, now in runs:
         transport, _ = fake_api(ok(body=body))
@@ -237,10 +262,12 @@ def test_each_outcome_writes_its_heading(collector_url, tmp_path, monkeypatch):
 
     lines = path.read_text(encoding="utf-8").splitlines()
     headings = [line for line in lines if line.startswith("## ")]
-    assert headings == ["## ✅ Forecast stored",
-                        "## ✅ Forecast already stored",
-                        "## ❌ Forecast rejected",
-                        "## ⚠️ Forecast stored, some missing"]
+    assert headings == [
+        "## ✅ Forecast stored",
+        "## ✅ Forecast already stored",
+        "## ❌ Forecast rejected",
+        "## ⚠️ Forecast stored, some missing",
+    ]
 
 
 def test_broken_summary_does_not_affect_write_to_database(collector_url, monkeypatch):
@@ -266,14 +293,22 @@ def test_broken_summary_does_not_affect_write_to_database(collector_url, monkeyp
     assert raws == [(FULL_RESPONSE,)]
 
 
-@pytest.mark.parametrize(("raw", "covered", "saved"), [
-    (generate_slots(SLOT_0, 96),
-     "14 Dec 22:00 to 16 Dec 22:00", "Saved 96 of 96 expected slots"),
-    (generate_slots(SLOT_0 - HALF_HOUR, 97),       # the extra past slot isn't counted
-     "14 Dec 21:30 to 16 Dec 22:00", "Saved 96 of 96 expected slots"),
-    (generate_slots(SLOT_0, 91),
-     "14 Dec 22:00 to 16 Dec 19:30", "Saved 91 of 96 expected slots (2 h 30 min short)"),
-])
+@pytest.mark.parametrize(
+    ("raw", "covered", "saved"),
+    [
+        (generate_slots(SLOT_0, 96), "14 Dec 22:00 to 16 Dec 22:00", "Saved 96 of 96 expected slots"),
+        (
+            generate_slots(SLOT_0 - HALF_HOUR, 97),  # the extra past slot isn't counted
+            "14 Dec 21:30 to 16 Dec 22:00",
+            "Saved 96 of 96 expected slots",
+        ),
+        (
+            generate_slots(SLOT_0, 91),
+            "14 Dec 22:00 to 16 Dec 19:30",
+            "Saved 91 of 96 expected slots (2 h 30 min short)",
+        ),
+    ],
+)
 def test_stored_summary_shows_what_was_saved(raw, covered, saved):
     slots, nulls = split_slots(raw)
     lines = forecast.stored_summary(RUN, NOW, 1234, slots, nulls).splitlines()
@@ -312,14 +347,17 @@ def test_summary_mentions_a_request_retry(collector_url, tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
 
     transport, _ = fake_api(httpx.Response(503), ok(FULL_RESPONSE))
-    assert forecast.collect_forecast(
-        collector_url,
-        runner="test",
-        triggered_by="cron-job.org",
-        now=NOW,
-        transport=transport,
-        sleep=lambda s: None,
-    ) == 0
+    assert (
+        forecast.collect_forecast(
+            collector_url,
+            runner="test",
+            triggered_by="cron-job.org",
+            now=NOW,
+            transport=transport,
+            sleep=lambda s: None,
+        )
+        == 0
+    )
 
     lines = path.read_text(encoding="utf-8").splitlines()
 
@@ -343,14 +381,17 @@ def test_summary_mentions_a_database_retry(collector_url, tmp_path, monkeypatch)
     monkeypatch.setattr(psycopg, "connect", connect_on_second_try)
 
     transport, _ = fake_api(ok(FULL_RESPONSE))
-    assert forecast.collect_forecast(
-        collector_url,
-        runner="test",
-        triggered_by="cron-job.org",
-        now=NOW,
-        transport=transport,
-        sleep=lambda s: None,
-    ) == 0
+    assert (
+        forecast.collect_forecast(
+            collector_url,
+            runner="test",
+            triggered_by="cron-job.org",
+            now=NOW,
+            transport=transport,
+            sleep=lambda s: None,
+        )
+        == 0
+    )
 
     lines = path.read_text(encoding="utf-8").splitlines()
 

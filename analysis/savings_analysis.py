@@ -9,8 +9,8 @@ from constants import UK
 from planner import BASE_URL, plan_charge
 from schemas import ChargeRequest, ForecastResponse, Slot
 
-CHARGE_NEEDED = 28 #kWh
-CHARGE_RATE = 7 #kW
+CHARGE_NEEDED = 28  # kWh
+CHARGE_RATE = 7  # kW
 
 # Here input the first and last dates of the time period you want to calculate
 # carbon savings for
@@ -26,8 +26,12 @@ def fetch_forecast(start: str, end: str) -> list[Slot]:
     slots = ForecastResponse.model_validate(resp.json()).data
     return slots
 
-def split_dates_by_num_days(start_date: datetime, end_date: datetime, num_days: int = 14,
-                            ) -> list[tuple[str, str]]:
+
+def split_dates_by_num_days(
+    start_date: datetime,
+    end_date: datetime,
+    num_days: int = 14,
+) -> list[tuple[str, str]]:
     """Split dates in chunks of `num_days` days 23 hours, 59 minutes,
     skipping one minute in between (12:01 - 12:00).
     Used for fetching forecast in `num_days` (14) days chunks."""
@@ -38,16 +42,17 @@ def split_dates_by_num_days(start_date: datetime, end_date: datetime, num_days: 
 
     dates_to_fetch = []
     start_period = start_date
-    end_period = start_period + timedelta(days=num_days-1, hours=23, minutes=59)
+    end_period = start_period + timedelta(days=num_days - 1, hours=23, minutes=59)
 
     while end_period < end_date:
-        dates_to_fetch.append((start_period.strftime('%Y-%m-%dT%H:%M:%SZ'), end_period.strftime('%Y-%m-%dT%H:%M:%SZ')))
+        dates_to_fetch.append((start_period.strftime("%Y-%m-%dT%H:%M:%SZ"), end_period.strftime("%Y-%m-%dT%H:%M:%SZ")))
 
         start_period = start_period + timedelta(days=num_days)
-        end_period = start_period + timedelta(days=num_days-1, hours=23, minutes=59)
+        end_period = start_period + timedelta(days=num_days - 1, hours=23, minutes=59)
 
-    dates_to_fetch.append((start_period.strftime('%Y-%m-%dT%H:%M:%SZ'), end_date.strftime('%Y-%m-%dT%H:%M:%SZ')))
+    dates_to_fetch.append((start_period.strftime("%Y-%m-%dT%H:%M:%SZ"), end_date.strftime("%Y-%m-%dT%H:%M:%SZ")))
     return dates_to_fetch
+
 
 def all_present(values: list[int | None]) -> list[int] | None:
     """Returns None for empty lists or if the list contains None. Otherwise, the list."""
@@ -57,9 +62,10 @@ def all_present(values: list[int | None]) -> list[int] | None:
     else:
         return None
 
+
 def main(start: str, end: str) -> None:
 
-    #turn into datetime objects
+    # turn into datetime objects
     start_date = datetime.strptime(start, "%Y-%m-%d")
     end_date = datetime.strptime(end, "%Y-%m-%d")
 
@@ -71,17 +77,18 @@ def main(start: str, end: str) -> None:
         slots += fetch_forecast(chunk_start, chunk_end)
 
     total_days = (end_date - start_date).total_seconds() / 86400
-    print(f"Carbon saved between {start_date.strftime('%d/%m/%Y')} and {end_date.strftime('%d/%m/%Y')} "
-            f"({total_days} days) compared to charging immediately.")
+    print(
+        f"Carbon saved between {start_date.strftime('%d/%m/%Y')} and {end_date.strftime('%d/%m/%Y')} "
+        f"({total_days} days) compared to charging immediately."
+    )
 
-    for mode in ('discrete', 'continuous'):
+    for mode in ("discrete", "continuous"):
         forecasts = []
         actuals = []
         dates_skipped = []
         charge_nows = []
         date_utc = start_date
         while date_utc < end_date:
-
             date_uk = date_utc.replace(hour=19, minute=0, tzinfo=UK)
             # this adds 12 hours naively, i.e. always at 7am the next day even on clock
             # change days (which is what we want)
@@ -102,7 +109,7 @@ def main(start: str, end: str) -> None:
 
             forecasts_current = all_present([s.intensity.forecast for s in chosen])
             actuals_current = all_present([s.intensity.actual for s in chosen])
-            charge_now_current = all_present([s.intensity.actual for s in slots_of_date[:len(chosen)]])
+            charge_now_current = all_present([s.intensity.actual for s in slots_of_date[: len(chosen)]])
 
             # If any forecast or actual is None skip that night
             if forecasts_current is None or actuals_current is None or charge_now_current is None:
@@ -113,7 +120,6 @@ def main(start: str, end: str) -> None:
                 charge_nows.append(sum(charge_now_current))
 
             date_utc += timedelta(days=1)
-
 
         forecasts_total = sum(forecasts) * CHARGE_RATE / 2 / 1000
         actuals_total = sum(actuals) * CHARGE_RATE / 2 / 1000
@@ -135,12 +141,13 @@ def main(start: str, end: str) -> None:
         if dates_skipped:
             skipped = ", ".join(d.strftime("%d/%m/%Y") for d in dates_skipped)
             print(f"Nights starting on {skipped} were skipped because they contained null values.")
-        print(f"Predicted emissions: {forecasts_total:.3f} kg ({forecasts_total/days_counted:.3f} kg/day)")
-        print(f"Actual emissions: {actuals_total:.3f} kg ({actuals_total/days_counted:.3f} kg/day)")
-        print(f"'Charge now' emissions: {charge_nows_total:.3f} kg ({charge_nows_total/days_counted:.3f} kg/day)")
+        print(f"Predicted emissions: {forecasts_total:.3f} kg ({forecasts_total / days_counted:.3f} kg/day)")
+        print(f"Actual emissions: {actuals_total:.3f} kg ({actuals_total / days_counted:.3f} kg/day)")
+        print(f"'Charge now' emissions: {charge_nows_total:.3f} kg ({charge_nows_total / days_counted:.3f} kg/day)")
         print()
-        print(f"Predicted savings: {predicted_savings:.3f} kg ({predicted_savings/days_counted:.3f} kg/day)")
-        print(f"Actual savings: {actual_savings:.3f} kg ({actual_savings/days_counted:.3f} kg/day)")
+        print(f"Predicted savings: {predicted_savings:.3f} kg ({predicted_savings / days_counted:.3f} kg/day)")
+        print(f"Actual savings: {actual_savings:.3f} kg ({actual_savings / days_counted:.3f} kg/day)")
+
 
 if __name__ == "__main__":
     main(START_DATE, END_DATE)

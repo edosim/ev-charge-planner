@@ -43,16 +43,12 @@ def roles(admin_url: str) -> None:
             if admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone():
                 continue
             admin.execute(
-                sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
-                    sql.Identifier(role), sql.Literal(ROLE_PASSWORD)
-                )
+                sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(sql.Identifier(role), sql.Literal(ROLE_PASSWORD))
             )
 
 
 @pytest.fixture
-def migrated_db(
-    admin_url: str, roles: None, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[Callable[[str], str]]:
+def migrated_db(admin_url: str, roles: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], str]]:
     """A brand-new database with the real migrations applied.
 
     Yields a function that gives a connection string for any role, so a test

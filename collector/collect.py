@@ -45,9 +45,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def run_command(argv: list[str] | None) -> int:
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("forecast", help="save the current 48-hour forecast as one snapshot")
     commands.add_parser("settle", help="save actual values and final forecasts for the last 7 days")
@@ -64,9 +62,10 @@ def run_command(argv: list[str] | None) -> int:
         runner = os.environ.get("RUNNER_NAME", "manual")
         triggered_by = os.environ.get("TRIGGER", "manual")
         if triggered_by not in TRIGGERED_BY_VALUES:
-            print(f"Unknown TRIGGER value. Got {triggered_by!r},"
-                  f" expected one of {', '.join(TRIGGERED_BY_VALUES)}",
-                  file=sys.stderr)
+            print(
+                f"Unknown TRIGGER value. Got {triggered_by!r}, expected one of {', '.join(TRIGGERED_BY_VALUES)}",
+                file=sys.stderr,
+            )
             return 2
         return collect_forecast(database_url, runner=runner, triggered_by=triggered_by)
     if args.command == "settle":

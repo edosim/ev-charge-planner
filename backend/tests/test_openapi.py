@@ -10,6 +10,7 @@ from schemas import SCHEDULE_RESPONSE_EXAMPLE, ChargeRequest, ScheduleResponse
 def test_example_is_a_valid_schedule_response():
     ScheduleResponse.model_validate(SCHEDULE_RESPONSE_EXAMPLE)
 
+
 def test_example_matches_the_planner():
     example = ScheduleResponse.model_validate(SCHEDULE_RESPONSE_EXAMPLE)
     request = ChargeRequest(
@@ -21,7 +22,7 @@ def test_example_matches_the_planner():
 
     plan, delivered, fully_charged = plan_charge(example.forecast, request)
     smart_kg = emissions_kg(plan, request)
-    now_kg = emissions_kg(example.forecast[:len(plan)], request)
+    now_kg = emissions_kg(example.forecast[: len(plan)], request)
 
     assert plan == example.slots
     assert round(smart_kg, 3) == example.emissions_kg
@@ -29,6 +30,7 @@ def test_example_matches_the_planner():
     assert round(now_kg - smart_kg, 3) == example.saved_kg
     assert round(delivered, 2) == example.charge_delivered_kwh
     assert fully_charged == example.fully_charged
+
 
 def test_schedule_is_fully_documented():
     spec = app.openapi()

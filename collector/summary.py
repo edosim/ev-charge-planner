@@ -11,9 +11,11 @@ import httpx
 HALF_HOUR = timedelta(minutes=30)
 MAX_RANGES_SHOWN = 10  # the rest go in a collapsed <details> block
 
+
 class TimeRange(NamedTuple):
     """From the start of the first half-hour to the end of the last.
     Used in formatting of time ranges."""
+
     start: datetime
     end: datetime
 
@@ -34,7 +36,7 @@ def fmt_moment(dt: datetime) -> str:
 
 def fmt_halfhour(dt: datetime) -> str:
     """Format the start or end of a half-hour slot, e.g., '18 Dec 20:00'."""
-    return dt.astimezone(UTC).strftime('%d %b %H:%M')
+    return dt.astimezone(UTC).strftime("%d %b %H:%M")
 
 
 def fmt_range(r: TimeRange) -> str:

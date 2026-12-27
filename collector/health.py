@@ -21,10 +21,10 @@ from summary import (
     write_summary,
 )
 
-MIN_SNAPSHOTS_24H = 44                    # of 48 expected: up to 4 missed runs a day
-MAX_GAP = timedelta(minutes=75)           # one missed run gives ~60 min; two in a row ~90
-MAX_ACTUAL_AGE = timedelta(hours=30)      # settle runs daily, so the newest actual is < ~25 h old
-MIN_LOOKAHEAD = timedelta(hours=42)       # of 48; responses normally reach at least 45 h
+MIN_SNAPSHOTS_24H = 44  # of 48 expected: up to 4 missed runs a day
+MAX_GAP = timedelta(minutes=75)  # one missed run gives ~60 min; two in a row ~90
+MAX_ACTUAL_AGE = timedelta(hours=30)  # settle runs daily, so the newest actual is < ~25 h old
+MIN_LOOKAHEAD = timedelta(hours=42)  # of 48; responses normally reach at least 45 h
 
 HEALTH_QUERY = """
 WITH recent AS (
@@ -66,18 +66,19 @@ SELECT
 FROM recent
 """
 
+
 class Health(BaseModel):
     """One row of HEALTH_QUERY; field names match the query's column names."""
 
     model_config = ConfigDict(frozen=True)
 
-    snapshots: int                          # snapshots in the last 24 hours
-    biggest_gap: timedelta | None           # longest wait between two of them
-    since_last: timedelta | None            # time since the newest snapshot
-    unusable: int                           # snapshots stored raw only (slot_count = 0)
-    lookahead: timedelta | None             # how far ahead the newest snapshot's forecast reached
-    newest_actual_age: timedelta | None     # time since the newest settled half-hour
-    missing_actuals: list[datetime]         # half-hours without an actual, last 7 days
+    snapshots: int  # snapshots in the last 24 hours
+    biggest_gap: timedelta | None  # longest wait between two of them
+    since_last: timedelta | None  # time since the newest snapshot
+    unusable: int  # snapshots stored raw only (slot_count = 0)
+    lookahead: timedelta | None  # how far ahead the newest snapshot's forecast reached
+    newest_actual_age: timedelta | None  # time since the newest settled half-hour
+    missing_actuals: list[datetime]  # half-hours without an actual, last 7 days
 
 
 class Check(NamedTuple):
@@ -86,8 +87,8 @@ class Check(NamedTuple):
     name: str
     value: str
     limit: str
-    message: str                 # what's wrong, or "" if nothing is
-    warning_only: bool = False   # report it, but don't fail the run
+    message: str  # what's wrong, or "" if nothing is
+    warning_only: bool = False  # report it, but don't fail the run
 
     @property
     def result(self) -> str:
@@ -145,12 +146,21 @@ def evaluate(h: Health) -> list[Check]:
         Check("Biggest gap between snapshots", fmt_duration(h.biggest_gap), f"at most {fmt_duration(MAX_GAP)}", gap),
         Check("Time since the last snapshot", fmt_duration(h.since_last), f"at most {fmt_duration(MAX_GAP)}", waited),
         Check("Unusable snapshots, last 24 h", str(h.unusable), "0", unusable),
-        Check("How far ahead the newest forecast reached", fmt_duration(h.lookahead),
-              f"at least {fmt_duration(MIN_LOOKAHEAD)}", lookahead),
-        Check("Age of the newest actual", fmt_duration(h.newest_actual_age),
-              f"at most {fmt_duration(MAX_ACTUAL_AGE)}", actual),
-        Check("Half-hours without an actual, last 7 days", str(len(h.missing_actuals)), "0", missing,
-              warning_only=True),
+        Check(
+            "How far ahead the newest forecast reached",
+            fmt_duration(h.lookahead),
+            f"at least {fmt_duration(MIN_LOOKAHEAD)}",
+            lookahead,
+        ),
+        Check(
+            "Age of the newest actual",
+            fmt_duration(h.newest_actual_age),
+            f"at most {fmt_duration(MAX_ACTUAL_AGE)}",
+            actual,
+        ),
+        Check(
+            "Half-hours without an actual, last 7 days", str(len(h.missing_actuals)), "0", missing, warning_only=True
+        ),
     ]
 
 

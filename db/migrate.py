@@ -42,7 +42,8 @@ def main(argv: list[str] | None = None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "--dry-run", action="store_true",
+        "--dry-run",
+        action="store_true",
         help="list pending migrations without applying them",
     )
     args = parser.parse_args(argv)
@@ -73,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
         # Work out which migrations are pending and exit if file has changed
         pending: list[Path] = []
         for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
-            version = path.stem                      # "001_init"
+            version = path.stem  # "001_init"
             if version not in applied:
                 pending.append(path)
             elif applied[version] != checksum(path):

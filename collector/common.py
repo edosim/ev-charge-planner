@@ -13,6 +13,7 @@ ATTEMPTS = 3  # retry count for NESO's API and Neon's database
 
 T = TypeVar("T")
 
+
 def with_retries(
     action: Callable[[], T],  # [[params], output]
     is_transient: Callable[[Exception], bool],
