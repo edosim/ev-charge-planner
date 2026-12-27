@@ -49,7 +49,7 @@ Details are in [collector/README.md](collector/README.md).
 | Backend   | Python 3.11, FastAPI, httpx, Pydantic                     |
 | Frontend  | React, Vite, TypeScript, Recharts                         |
 | Data      | PostgreSQL 18 (Neon), SQL, psycopg 3                      |
-| Testing   | pytest, mypy, Vitest, ESLint, Postgres service containers |
+| Testing   | pytest, mypy, ruff, Vitest, ESLint, Postgres service containers |
 | Delivery  | Docker, GitHub Actions, Google Cloud Run, cron-job.org    |
 
 ## Design decisions
@@ -115,6 +115,12 @@ Go to http://localhost:8080.
 
 
 ## Tests
+### Lint and format
+
+```bash
+ruff check .
+ruff format .
+```
 
 ### Backend
 

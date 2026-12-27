@@ -4,7 +4,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Literal, Self
 
 import httpx
@@ -16,10 +16,17 @@ from common import db_is_transient, with_retries
 from neso import fetch_settled, http_is_transient
 from schemas import Slot
 from summary import (
-    HALF_HOUR, MAX_RANGES_SHOWN, failure_summary, fmt_halfhour, fmt_moment,
-    group_halfhours, ranges_as_markdown, retry_note, start_of_halfhour, write_summary,
+    HALF_HOUR,
+    MAX_RANGES_SHOWN,
+    failure_summary,
+    fmt_halfhour,
+    fmt_moment,
+    group_halfhours,
+    ranges_as_markdown,
+    retry_note,
+    start_of_halfhour,
+    write_summary,
 )
-
 
 SETTLE_LOOKBACK = timedelta(days=7)  # catches late-published actuals and several missed runs
 
@@ -62,17 +69,20 @@ class SettledResponse(BaseModel):
     Unlike `ForecastResponse` in the backend, gaps between slots are allowed.
     Half-hours must still be in order and not overlap.
     """
+
     data: list[Slot]
 
     # gaps are allowed. settle keeps no raw body, so it stores what it can and reports the rest as missing.
     @model_validator(mode="after")
     def check_ordered_and_not_overlapping(self) -> Self:
         """Check that slots are ordered and not overlapping in time."""
-        for previous, current in zip(self.data[:-1], self.data[1:]):
+        for previous, current in zip(self.data[:-1], self.data[1:], strict=True):
             if previous.end > current.start:
-                raise ValueError("Slots must be ordered and not overlap. The slot starting at "
-                                 f"{previous.start:%Y-%m-%d %H:%M} UTC ends at {previous.end:%Y-%m-%d %H:%M} UTC, "
-                                 f"which is later than the next slot starting at {current.start:%Y-%m-%d %H:%M} UTC")
+                raise ValueError(
+                    "Slots must be ordered and not overlap. The slot starting at "
+                    f"{previous.start:%Y-%m-%d %H:%M} UTC ends at {previous.end:%Y-%m-%d %H:%M} UTC, "
+                    f"which is later than the next slot starting at {current.start:%Y-%m-%d %H:%M} UTC"
+                )
         return self
 
 
@@ -83,7 +93,7 @@ class SettledSlot(BaseModel):
 
     slot_start: datetime
     change: Literal["new", "revised", "unchanged"]
-    old_actual: int | None              # None when the half-hour is new
+    old_actual: int | None  # None when the half-hour is new
     actual: int
     old_final_forecast: int | None
     final_forecast: int | None
@@ -120,8 +130,10 @@ def expected_halfhours(fetched_at: datetime, newest: datetime) -> list[datetime]
 
 def fmt_change(old: int | None, new: int | None) -> str:
     """A value that may have changed, e.g. '120 → 125', '110' or 'none'."""
+
     def show(value: int | None) -> str:
         return "none" if value is None else str(value)
+
     return show(new) if old == new else f"{show(old)} → {show(new)}"
 
 
@@ -174,14 +186,17 @@ def settle(
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     """Fetch the last 7 days and store new or revised actuals. Returns the exit code."""
-    fetched_at = now or datetime.now(timezone.utc)
+    fetched_at = now or datetime.now(UTC)
     run = f"Fetched {fmt_moment(fetched_at)}."
     retried: list[str] = []
 
     with failure_summary("Actuals not settled", run, "The request to NESO"):
         body = with_retries(
             lambda: fetch_settled(fetched_at, SETTLE_LOOKBACK, transport),
-            http_is_transient, "Settled request", sleep, retried,
+            http_is_transient,
+            "Settled request",
+            sleep,
+            retried,
         )
 
     with failure_summary("Actuals not settled", run, "Checking the response"):

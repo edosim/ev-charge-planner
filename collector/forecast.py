@@ -1,9 +1,9 @@
 """Functions for fetching and storing a forecast_snapshot, used in `collect.py`"""
 
-from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
 import sys
 import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -15,12 +15,20 @@ from common import db_is_transient, with_retries
 from neso import fetch_body, http_is_transient
 from schemas import ForecastResponse, Slot
 from summary import (
-    HALF_HOUR, failure_summary, fmt_duration, fmt_halfhour, fmt_moment,
-    group_halfhours, ranges_as_markdown, retry_note, start_of_halfhour, write_summary,
+    HALF_HOUR,
+    failure_summary,
+    fmt_duration,
+    fmt_halfhour,
+    fmt_moment,
+    group_halfhours,
+    ranges_as_markdown,
+    retry_note,
+    start_of_halfhour,
+    write_summary,
 )
 
-EXPECTED_SLOTS = 96                   # 48 hours, from the half-hour in progress
-MAX_SHORTFALL = timedelta(hours=6)    # normal responses end up to 2 h 30 min early (excluding outage started on 17 Dec)
+EXPECTED_SLOTS = 96  # 48 hours, from the half-hour in progress
+MAX_SHORTFALL = timedelta(hours=6)  # normal responses end up to 2 h 30 min early (excluding outage started on 17 Dec)
 
 # must match values in db/migrations/004_snapshot_trigger.sql,
 # tested by ./tests/test_forecast.py::test_triggered_by_values_match_the_database_check
@@ -86,9 +94,7 @@ def missing_halfhours(fetched_at: datetime, slots: list[Slot]) -> list[datetime]
     return [t for t in expected if t not in saved]
 
 
-def stored_summary(
-    run: str, fetched_at: datetime, snapshot_id: int, slots: list[Slot], nulls: list[datetime]
-) -> str:
+def stored_summary(run: str, fetched_at: datetime, snapshot_id: int, slots: list[Slot], nulls: list[datetime]) -> str:
     """The run page for a stored forecast. `nulls` are the half-hours the API sent without a forecast."""
     missing = missing_halfhours(fetched_at, slots)
     shortfall = HALF_HOUR * len(missing)
@@ -130,7 +136,7 @@ def collect_forecast(
 ) -> int:
     """Fetch the forecast and store it. Returns the exit code."""
     # Taken once and reused by every retry, so a retried insert hits ON CONFLICT.
-    fetched_at = now or datetime.now(timezone.utc)
+    fetched_at = now or datetime.now(UTC)
 
     run = f"{fmt_moment(fetched_at)}, by `{runner}`, triggered by `{triggered_by}`."
     retried: list[str] = []
@@ -154,8 +160,7 @@ def collect_forecast(
     missing = [s.start for s in all_slots if s.intensity.forecast is None]
     if missing:
         times = ", ".join(f"{t:%Y-%m-%d %H:%M}" for t in missing)
-        print(f"Warning: skipped {len(missing)} slot(s) without a forecast: {times} UTC",
-              file=sys.stderr)
+        print(f"Warning: skipped {len(missing)} slot(s) without a forecast: {times} UTC", file=sys.stderr)
     if problem is None and not slots:
         problem = "The API returned no slots with a forecast."
 
@@ -168,10 +173,7 @@ def collect_forecast(
     if snapshot_id is None:
         print(f"Snapshot fetched at {fetched_at:%Y-%m-%d %H:%M:%S} UTC was already stored.")
     elif slots:
-        print(
-            f"Stored snapshot {snapshot_id}: {len(slots)} slots "
-            f"from {slots[0].start:%Y-%m-%d %H:%M} UTC."
-        )
+        print(f"Stored snapshot {snapshot_id}: {len(slots)} slots from {slots[0].start:%Y-%m-%d %H:%M} UTC.")
     else:
         print(f"Stored snapshot {snapshot_id} with its raw body only.")
 

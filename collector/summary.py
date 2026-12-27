@@ -3,7 +3,7 @@
 import os
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
 import httpx
@@ -11,9 +11,11 @@ import httpx
 HALF_HOUR = timedelta(minutes=30)
 MAX_RANGES_SHOWN = 10  # the rest go in a collapsed <details> block
 
+
 class TimeRange(NamedTuple):
     """From the start of the first half-hour to the end of the last.
     Used in formatting of time ranges."""
+
     start: datetime
     end: datetime
 
@@ -29,12 +31,12 @@ def fmt_duration(td: timedelta | None) -> str:
 
 def fmt_moment(dt: datetime) -> str:
     """Format a moment in time, e.g., 'Fri 18 Dec 2026, 20:05 UTC'."""
-    return f"{dt.astimezone(timezone.utc).strftime('%a %d %b %Y, %H:%M')} UTC"
+    return f"{dt.astimezone(UTC).strftime('%a %d %b %Y, %H:%M')} UTC"
 
 
 def fmt_halfhour(dt: datetime) -> str:
     """Format the start or end of a half-hour slot, e.g., '18 Dec 20:00'."""
-    return dt.astimezone(timezone.utc).strftime('%d %b %H:%M')
+    return dt.astimezone(UTC).strftime("%d %b %H:%M")
 
 
 def fmt_range(r: TimeRange) -> str:

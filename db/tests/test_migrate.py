@@ -30,6 +30,7 @@ REAL_MIGRATIONS = migrate.MIGRATIONS_DIR  # saved before any test swaps it out
 
 # ---- helpers ----
 
+
 def write(path: Path, text: str) -> Path:
     path.write_text(text, encoding="utf-8")
     return path
@@ -41,6 +42,7 @@ def query(url: str, text: LiteralString, params: tuple[Any, ...] | None = None) 
 
 
 # ---- fixtures ----
+
 
 @pytest.fixture(scope="session")
 def admin_url() -> str:
@@ -64,9 +66,7 @@ def roles(admin_url: str) -> None:
             if admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone():
                 continue
             admin.execute(
-                sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
-                    sql.Identifier(role), sql.Literal(ROLE_PASSWORD)
-                )
+                sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(sql.Identifier(role), sql.Literal(ROLE_PASSWORD))
             )
 
 
@@ -95,6 +95,7 @@ def migrations_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 # ---- checksum (no database) ----
 
+
 def test_checksum_same_for_windows_and_linux_line_endings(tmp_path: Path):
     lf = tmp_path / "lf.sql"
     crlf = tmp_path / "crlf.sql"
@@ -112,15 +113,15 @@ def test_checksum_changes_when_text_changes(tmp_path: Path):
 
 # ---- main (no database) ----
 
-def test_missing_database_url_exits_with_2(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-):
+
+def test_missing_database_url_exits_with_2(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     assert migrate.main([]) == 2
     assert "DATABASE_URL" in capsys.readouterr().err
 
 
 # ---- main (database) ----
+
 
 def test_applies_real_migrations_once(db_url: str, capsys: pytest.CaptureFixture[str]):
     assert migrate.main([]) == 0
@@ -147,9 +148,7 @@ def test_refuses_to_run_as_another_role(db_url: str, monkeypatch: pytest.MonkeyP
     assert query(db_url, "SELECT to_regclass('schema_migrations')") == [(None,)]
 
 
-def test_edited_migration_is_detected(
-    db_url: str, migrations_dir: Path, capsys: pytest.CaptureFixture[str]
-):
+def test_edited_migration_is_detected(db_url: str, migrations_dir: Path, capsys: pytest.CaptureFixture[str]):
     m = write(migrations_dir / "001_a.sql", "CREATE TABLE a (x int);")
     assert migrate.main([]) == 0
 
@@ -164,9 +163,7 @@ def test_failed_migration_is_rolled_back(db_url: str, migrations_dir: Path):
 
     assert migrate.main([]) == 1
     assert query(db_url, "SELECT version FROM schema_migrations") == [("001_ok",)]
-    assert query(
-        db_url, "SELECT to_regclass('ok') IS NOT NULL, to_regclass('half_done') IS NULL"
-    ) == [(True, True)]
+    assert query(db_url, "SELECT to_regclass('ok') IS NOT NULL, to_regclass('half_done') IS NULL") == [(True, True)]
 
 
 def test_runs_in_file_name_order(db_url: str, migrations_dir: Path):
@@ -176,9 +173,7 @@ def test_runs_in_file_name_order(db_url: str, migrations_dir: Path):
     assert migrate.main([]) == 0
 
 
-def test_tables_from_later_migrations_are_readable_by_analyst(
-    db_url: str, migrations_dir: Path
-):
+def test_tables_from_later_migrations_are_readable_by_analyst(db_url: str, migrations_dir: Path):
     for f in REAL_MIGRATIONS.glob("*.sql"):
         shutil.copy(f, migrations_dir)
     write(migrations_dir / "999_later.sql", "CREATE TABLE later (x int, y bigint GENERATED ALWAYS AS IDENTITY);")
@@ -192,34 +187,34 @@ def test_tables_from_later_migrations_are_readable_by_analyst(
 PRIVILEGES = [
     # role,             table,               privilege, allowed
     # from 002_grants.sql
-    ("collector",       "forecast_snapshot", "INSERT",  True),
-    ("collector",       "forecast_value",    "INSERT",  True),
-    ("collector",       "settled_slot",      "INSERT",  True),
-    ("collector",       "settled_latest",    "SELECT",  True),
-    ("collector",       "forecast_snapshot", "UPDATE",  False),
-    ("collector",       "forecast_value",    "DELETE",  False),
-    ("collector",       "settled_slot",      "DELETE",  False),
-    ("analyst",         "forecast_value",    "SELECT",  True),
-    ("analyst",         "forecast_value",    "INSERT",  False),
-    ("analysis_runner", "settled_slot",      "SELECT",  True),
-    ("analysis_runner", "settled_slot",      "INSERT",  False),
+    ("collector", "forecast_snapshot", "INSERT", True),
+    ("collector", "forecast_value", "INSERT", True),
+    ("collector", "settled_slot", "INSERT", True),
+    ("collector", "settled_latest", "SELECT", True),
+    ("collector", "forecast_snapshot", "UPDATE", False),
+    ("collector", "forecast_value", "DELETE", False),
+    ("collector", "settled_slot", "DELETE", False),
+    ("analyst", "forecast_value", "SELECT", True),
+    ("analyst", "forecast_value", "INSERT", False),
+    ("analysis_runner", "settled_slot", "SELECT", True),
+    ("analysis_runner", "settled_slot", "INSERT", False),
     # from 003_forecast_raw.sql
-    ("collector",       "forecast_raw",      "INSERT",  True),
-    ("collector",       "forecast_raw",      "SELECT",  True),
-    ("collector",       "forecast_raw",      "DELETE",  False),
-    ("analyst",         "forecast_raw",      "SELECT",  True),
-    ("analyst",         "forecast_raw",      "INSERT",  False),
+    ("collector", "forecast_raw", "INSERT", True),
+    ("collector", "forecast_raw", "SELECT", True),
+    ("collector", "forecast_raw", "DELETE", False),
+    ("analyst", "forecast_raw", "SELECT", True),
+    ("analyst", "forecast_raw", "INSERT", False),
 ]
 
 
 @pytest.mark.parametrize(("role", "table", "privilege", "allowed"), PRIVILEGES)
 def test_role_privileges(db_url: str, role: str, table: str, privilege: str, allowed: bool):
     assert migrate.main([]) == 0
-    assert query(
-        db_url, "SELECT has_table_privilege(%s, %s, %s)", (role, table, privilege)
-    ) == [(allowed,)]
+    assert query(db_url, "SELECT has_table_privilege(%s, %s, %s)", (role, table, privilege)) == [(allowed,)]
+
 
 # ---- forecast_raw (003) ----
+
 
 def test_snapshot_without_slots_keeps_its_raw_body(db_url):
     assert migrate.main([]) == 0
@@ -229,19 +224,14 @@ def test_snapshot_without_slots_keeps_its_raw_body(db_url):
             " VALUES ('2026-12-14 10:07Z', 'test', 0, NULL)"
         )
         conn.execute(
-            "INSERT INTO forecast_raw (snapshot_id, body)"
-            " SELECT snapshot_id, %s::jsonb FROM forecast_snapshot",
+            "INSERT INTO forecast_raw (snapshot_id, body) SELECT snapshot_id, %s::jsonb FROM forecast_snapshot",
             ('{"data": [{"from": "2026-12-14T10:00Z"}]}',),
         )
-        first_from = conn.execute(
-            "SELECT body -> 'data' -> 0 ->> 'from' FROM forecast_raw"
-        ).fetchone()
+        first_from = conn.execute("SELECT body -> 'data' -> 0 ->> 'from' FROM forecast_raw").fetchone()
     assert first_from == ("2026-12-14T10:00Z",)
 
 
-@pytest.mark.parametrize(("slot_count", "first_slot"),
-                         [(0, "2026-12-14 10:00Z"),
-                          (96, None)])
+@pytest.mark.parametrize(("slot_count", "first_slot"), [(0, "2026-12-14 10:00Z"), (96, None)])
 def test_first_slot_must_match_slot_count(db_url, slot_count, first_slot):
     assert migrate.main([]) == 0
     with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(db_url) as conn:
@@ -281,8 +271,8 @@ def test_003_applies_to_a_database_that_already_has_snapshots(db_url, migrations
 
 # ---- triggered_by in forecast_snapshot (004) ----
 
-@pytest.mark.parametrize("triggered_by",
-                         ["cron-job.org", "schedule", "manual"])
+
+@pytest.mark.parametrize("triggered_by", ["cron-job.org", "schedule", "manual"])
 def test_valid_triggered_by_values_are_accepted(db_url, triggered_by):
     assert migrate.main([]) == 0
     with psycopg.connect(db_url) as conn:
@@ -291,9 +281,7 @@ def test_valid_triggered_by_values_are_accepted(db_url, triggered_by):
             " VALUES ('2026-12-17 17:45Z', 'test', 96, '2026-12-17 17:30Z', %s)",
             (triggered_by,),
         )
-        assert conn.execute(
-            "SELECT triggered_by FROM forecast_snapshot"
-        ).fetchone() == (triggered_by,)
+        assert conn.execute("SELECT triggered_by FROM forecast_snapshot").fetchone() == (triggered_by,)
 
 
 def test_no_triggered_by_is_accepted(db_url):
@@ -303,13 +291,10 @@ def test_no_triggered_by_is_accepted(db_url):
             "INSERT INTO forecast_snapshot (fetched_at, runner, slot_count, first_slot)"
             " VALUES ('2026-12-17 17:45Z', 'test', 96, '2026-12-17 17:30Z')",
         )
-        assert conn.execute(
-            "SELECT count (*), count(triggered_by) FROM forecast_snapshot"
-        ).fetchone() == (1, 0)
+        assert conn.execute("SELECT count (*), count(triggered_by) FROM forecast_snapshot").fetchone() == (1, 0)
 
 
-@pytest.mark.parametrize("triggered_by",
-                         ["cron", "Manual", ""])
+@pytest.mark.parametrize("triggered_by", ["cron", "Manual", ""])
 def test_unknown_triggered_by_values_are_rejected(db_url, triggered_by):
     assert migrate.main([]) == 0
     with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(db_url) as conn:
@@ -332,23 +317,21 @@ def test_older_snapshots_are_kept_and_triggered_by_is_null(db_url, migrations_di
     shutil.copy(REAL_MIGRATIONS / "004_snapshot_trigger.sql", migrations_dir)
     assert migrate.main([]) == 0
     with psycopg.connect(db_url) as conn:
-        assert conn.execute(
-            "SELECT count(*), count(triggered_by) FROM forecast_snapshot"
-        ).fetchone() == (1, 0)
+        assert conn.execute("SELECT count(*), count(triggered_by) FROM forecast_snapshot").fetchone() == (1, 0)
 
 
 # --- 005: sequence grants ---
 PRIVILEGES_SEQUENCES = [
     # role,             privilege, allowed
-    ("collector",       "USAGE",   False),
-    ("collector",       "SELECT",  False),
-    ("collector",       "UPDATE",  False),
-    ("analyst",         "USAGE",   False),
-    ("analyst",         "SELECT",  True),
-    ("analyst",         "UPDATE",  False),
-    ("analysis_runner", "USAGE",   False),
-    ("analysis_runner", "SELECT",  False),
-    ("analysis_runner", "UPDATE",  False),
+    ("collector", "USAGE", False),
+    ("collector", "SELECT", False),
+    ("collector", "UPDATE", False),
+    ("analyst", "USAGE", False),
+    ("analyst", "SELECT", True),
+    ("analyst", "UPDATE", False),
+    ("analysis_runner", "USAGE", False),
+    ("analysis_runner", "SELECT", False),
+    ("analysis_runner", "UPDATE", False),
 ]
 
 
@@ -356,6 +339,4 @@ PRIVILEGES_SEQUENCES = [
 def test_sequence_privileges(db_url, role, privilege, allowed):
     sequence = "forecast_snapshot_snapshot_id_seq"
     assert migrate.main([]) == 0
-    assert query(
-        db_url, "SELECT has_sequence_privilege(%s, %s, %s)", (role, sequence, privilege)
-    ) == [(allowed,)]
+    assert query(db_url, "SELECT has_sequence_privilege(%s, %s, %s)", (role, sequence, privilege)) == [(allowed,)]

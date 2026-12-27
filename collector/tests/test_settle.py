@@ -3,7 +3,7 @@
 Tests that use `collector_url` need the local Postgres (see conftest.py) and are skipped without it.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import psycopg
@@ -14,7 +14,6 @@ import neso
 import settle
 from helpers import fake_api, ok, slot
 from summary import HALF_HOUR, fmt_halfhour, start_of_halfhour
-
 
 # --- Test SettledResponse ---
 INTENSITY = {"forecast": 150, "actual": 140, "index": "moderate"}
@@ -54,10 +53,10 @@ def test_settled_response_rejects_repeated_slots():
 
 
 # --- test settle ---
-SETTLE_NOW = datetime(2026, 12, 15, 3, 17, tzinfo=timezone.utc)
-PAST_0 = datetime(2026, 12, 15, 2, 0, tzinfo=timezone.utc)
+SETTLE_NOW = datetime(2026, 12, 15, 3, 17, tzinfo=UTC)
+PAST_0 = datetime(2026, 12, 15, 2, 0, tzinfo=UTC)
 PAST_1 = PAST_0 + HALF_HOUR
-PAST_2 = PAST_0 + HALF_HOUR * 2      # in progress at 03:17: no actual yet
+PAST_2 = PAST_0 + HALF_HOUR * 2  # in progress at 03:17: no actual yet
 
 SETTLED = {"data": [slot(PAST_0, 150, 148), slot(PAST_1, 140, 145), slot(PAST_2, 130)]}
 
@@ -66,8 +65,7 @@ def settled_rows(url):
     """Every version stored in settled_slot, oldest first for each half-hour."""
     with psycopg.connect(url) as conn:
         return conn.execute(
-            "SELECT slot_start, fetched_at, actual, final_forecast"
-            " FROM settled_slot ORDER BY slot_start, fetched_at"
+            "SELECT slot_start, fetched_at, actual, final_forecast FROM settled_slot ORDER BY slot_start, fetched_at"
         ).fetchall()
 
 
@@ -109,10 +107,13 @@ def test_settle_again_with_the_same_values_adds_nothing(collector_url, capsys):
     assert len(settled_rows(collector_url)) == 2
 
 
-@pytest.mark.parametrize("revised", [
-    slot(PAST_1, 140, 147),      # actual revised
-    slot(PAST_1, 139, 145),      # final forecast revised
-])
+@pytest.mark.parametrize(
+    "revised",
+    [
+        slot(PAST_1, 140, 147),  # actual revised
+        slot(PAST_1, 139, 145),  # final forecast revised
+    ],
+)
 def test_settle_keeps_both_versions_of_a_revised_slot(collector_url, capsys, revised):
     later = SETTLE_NOW + timedelta(days=1)
     first, _ = fake_api(ok(SETTLED))
@@ -124,9 +125,9 @@ def test_settle_keeps_both_versions_of_a_revised_slot(collector_url, capsys, rev
     assert "0 new, 1 revised, 1 unchanged" in capsys.readouterr().out
 
     rows = settled_rows(collector_url)
-    assert [r for r in rows if r[0] == PAST_0] == [(PAST_0, SETTLE_NOW, 148, 150)]   # unchanged: one version
+    assert [r for r in rows if r[0] == PAST_0] == [(PAST_0, SETTLE_NOW, 148, 150)]  # unchanged: one version
     past_1 = [r for r in rows if r[0] == PAST_1]
-    assert [r[1] for r in past_1] == [SETTLE_NOW, later]                            # two versions
+    assert [r[1] for r in past_1] == [SETTLE_NOW, later]  # two versions
 
     with psycopg.connect(collector_url) as conn:
         latest = conn.execute(
@@ -136,11 +137,14 @@ def test_settle_keeps_both_versions_of_a_revised_slot(collector_url, capsys, rev
     assert latest == (intensity["actual"], intensity["forecast"])
 
 
-@pytest.mark.parametrize(("before", "after", "change"), [
-    (None, None, "unchanged"),      # still no final forecast
-    (None, 150, "revised"),         # a final forecast appears
-    (150, None, "revised"),         # a final forecast disappears
-])
+@pytest.mark.parametrize(
+    ("before", "after", "change"),
+    [
+        (None, None, "unchanged"),  # still no final forecast
+        (None, 150, "revised"),  # a final forecast appears
+        (150, None, "revised"),  # a final forecast disappears
+    ],
+)
 def test_a_missing_final_forecast_is_compared_as_a_value(collector_url, before, after, change):
     first = settle.SettledResponse.model_validate({"data": [slot(PAST_0, before, 148)]}).data
     second = settle.SettledResponse.model_validate({"data": [slot(PAST_0, after, 148)]}).data
@@ -169,21 +173,22 @@ def test_store_settled_labels_each_half_hour(collector_url):
         (PAST_1, "revised", 145, 147),
         (PAST_2, "new", None, 131),
     ]
-    assert len(settled_rows(collector_url)) == 4      # 2 first, then the revision and the new one
+    assert len(settled_rows(collector_url)) == 4  # 2 first, then the revision and the new one
 
 
-@pytest.mark.parametrize(("fetched_at", "newest", "first", "count"), [
-    # newest is the latest returned slot
-    (SETTLE_NOW, PAST_1, datetime(2026, 12, 8, 3, 0, tzinfo=timezone.utc), 336),
-    # fetched_now past the half hour
-    (datetime(2026, 12, 15, 3, 47, tzinfo=timezone.utc), PAST_2,
-     datetime(2026, 12, 8, 3, 30, tzinfo=timezone.utc), 336),
-    # newest is before the latest returned slot
-    (SETTLE_NOW, PAST_0, datetime(2026, 12, 8, 3, 0, tzinfo=timezone.utc), 335),
-    # run exactly on the hour
-    (datetime(2026, 12, 15, 3, 0, tzinfo=timezone.utc), PAST_1,
-     datetime(2026, 12, 8, 3, 0, tzinfo=timezone.utc), 336),
-])
+@pytest.mark.parametrize(
+    ("fetched_at", "newest", "first", "count"),
+    [
+        # newest is the latest returned slot
+        (SETTLE_NOW, PAST_1, datetime(2026, 12, 8, 3, 0, tzinfo=UTC), 336),
+        # fetched_now past the half hour
+        (datetime(2026, 12, 15, 3, 47, tzinfo=UTC), PAST_2, datetime(2026, 12, 8, 3, 30, tzinfo=UTC), 336),
+        # newest is before the latest returned slot
+        (SETTLE_NOW, PAST_0, datetime(2026, 12, 8, 3, 0, tzinfo=UTC), 335),
+        # run exactly on the hour
+        (datetime(2026, 12, 15, 3, 0, tzinfo=UTC), PAST_1, datetime(2026, 12, 8, 3, 0, tzinfo=UTC), 336),
+    ],
+)
 def test_expected_halfhours_are_correct(fetched_at, newest, first, count):
     expected = settle.expected_halfhours(fetched_at, newest)
 
@@ -216,7 +221,7 @@ def good_full_week(fetched_at, newest) -> list[settle.SettledSlot]:
                 old_actual=140,
                 actual=140,
                 old_final_forecast=150,
-                final_forecast=150
+                final_forecast=150,
             )
         )
     return slots
@@ -230,8 +235,8 @@ def test_settled_summary_of_a_normal_run_is_correct():
     assert lines[0] == "## ✅ Actuals settled"
     assert lines[2] == RUN
     # Window
-    assert fmt_halfhour(datetime(2026, 12, 8, 3, 0, tzinfo=timezone.utc)) in lines[4]
-    assert fmt_halfhour(datetime(2026, 12, 15, 3, 0, tzinfo=timezone.utc)) in lines[4]
+    assert fmt_halfhour(datetime(2026, 12, 8, 3, 0, tzinfo=UTC)) in lines[4]
+    assert fmt_halfhour(datetime(2026, 12, 15, 3, 0, tzinfo=UTC)) in lines[4]
 
     assert lines[5] == f"- Newest actual: {fmt_halfhour(PAST_1)}"
     # here settled and expected are the same
@@ -358,10 +363,7 @@ def test_summary_does_not_show_operational_error_message(tmp_path, monkeypatch):
             sleep=lambda s: None,
         )
 
-    messages = [
-        "❌ Actuals not settled",
-        "The database write failed: OperationalError."
-    ]
+    messages = ["❌ Actuals not settled", "The database write failed: OperationalError."]
 
     text = path.read_text(encoding="utf-8")
     for message in messages:
@@ -374,17 +376,17 @@ def test_summary_shows_no_actuals_were_received(tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
     transport, _ = fake_api(ok())
 
-    assert settle.settle(
-        "host=invalid.invalid",
-        now=SETTLE_NOW,
-        transport=transport,
-        sleep=lambda s: None,
-    ) == 1
+    assert (
+        settle.settle(
+            "host=invalid.invalid",
+            now=SETTLE_NOW,
+            transport=transport,
+            sleep=lambda s: None,
+        )
+        == 1
+    )
 
-    messages = [
-        "❌ No actuals to settle",
-        "The API returned no slots with an actual value."
-    ]
+    messages = ["❌ No actuals to settle", "The API returned no slots with an actual value."]
 
     text = path.read_text(encoding="utf-8")
     for message in messages:
@@ -397,12 +399,15 @@ def test_settle_writes_summary(collector_url, tmp_path, monkeypatch):
 
     transport, _ = fake_api(ok(SETTLED))
 
-    assert settle.settle(
-        collector_url,
-        now=SETTLE_NOW,
-        transport=transport,
-        sleep=lambda s: None,
-    ) == 0
+    assert (
+        settle.settle(
+            collector_url,
+            now=SETTLE_NOW,
+            transport=transport,
+            sleep=lambda s: None,
+        )
+        == 0
+    )
 
     assert "## ⚠️ Actuals settled, some missing" in path.read_text(encoding="utf-8")
 
@@ -412,12 +417,15 @@ def test_summary_mentions_a_request_retry(collector_url, tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
 
     transport, _ = fake_api(httpx.Response(503), ok(SETTLED))
-    assert settle.settle(
-        collector_url,
-        now=SETTLE_NOW,
-        transport=transport,
-        sleep=lambda s: None,
-    ) == 0
+    assert (
+        settle.settle(
+            collector_url,
+            now=SETTLE_NOW,
+            transport=transport,
+            sleep=lambda s: None,
+        )
+        == 0
+    )
 
     lines = path.read_text(encoding="utf-8").splitlines()
 
@@ -441,12 +449,15 @@ def test_summary_mentions_a_database_retry(collector_url, tmp_path, monkeypatch)
     monkeypatch.setattr(psycopg, "connect", connect_on_second_try)
 
     transport, _ = fake_api(ok(SETTLED))
-    assert settle.settle(
-        collector_url,
-        now=SETTLE_NOW,
-        transport=transport,
-        sleep=lambda s: None,
-    ) == 0
+    assert (
+        settle.settle(
+            collector_url,
+            now=SETTLE_NOW,
+            transport=transport,
+            sleep=lambda s: None,
+        )
+        == 0
+    )
 
     lines = path.read_text(encoding="utf-8").splitlines()
 
@@ -460,8 +471,7 @@ def test_settle_response_with_gaps_is_accepted(collector_url, tmp_path, monkeypa
     path = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
 
-    response = {"data": [slot(PAST_0 - HALF_HOUR, 150, 148),
-                         slot(PAST_1, 140, 130)]}
+    response = {"data": [slot(PAST_0 - HALF_HOUR, 150, 148), slot(PAST_1, 140, 130)]}
     transport, _ = fake_api(ok(response))
 
     assert settle.settle(collector_url, now=SETTLE_NOW, transport=transport) == 0

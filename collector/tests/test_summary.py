@@ -4,54 +4,61 @@ and writing the summary file.
 No database needed.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
 import summary
-from helpers import SLOT_0, HALF_HOUR
+from helpers import HALF_HOUR, SLOT_0
 
-@pytest.mark.parametrize(("duration", "text"), [
-    (timedelta(minutes=31), "31 min"),
-    (timedelta(hours=2, minutes=57, seconds=31.37), "2 h 58 min"),
-    (timedelta(hours=30), "30 h 00 min"),
-    (None, "none"),
-])
+
+@pytest.mark.parametrize(
+    ("duration", "text"),
+    [
+        (timedelta(minutes=31), "31 min"),
+        (timedelta(hours=2, minutes=57, seconds=31.37), "2 h 58 min"),
+        (timedelta(hours=30), "30 h 00 min"),
+        (None, "none"),
+    ],
+)
 def test_durations_are_printed_nicely(duration, text):
     assert summary.fmt_duration(duration) == text
 
 
-@pytest.mark.parametrize(("moment", "text"), [
-    (datetime(2026, 12, 15, 20, 15, tzinfo=timezone(timedelta(hours=-5))),
-     "Wed 16 Dec 2026, 01:15 UTC"),
-    (datetime(2026, 12, 15, 20, 15, tzinfo=timezone.utc),
-     "Tue 15 Dec 2026, 20:15 UTC"),
-    (datetime(2026, 12, 15, 20, 15, tzinfo=timezone(timedelta(hours=1))),
-     "Tue 15 Dec 2026, 19:15 UTC"),
-])
+@pytest.mark.parametrize(
+    ("moment", "text"),
+    [
+        (datetime(2026, 12, 15, 20, 15, tzinfo=timezone(timedelta(hours=-5))), "Wed 16 Dec 2026, 01:15 UTC"),
+        (datetime(2026, 12, 15, 20, 15, tzinfo=UTC), "Tue 15 Dec 2026, 20:15 UTC"),
+        (datetime(2026, 12, 15, 20, 15, tzinfo=timezone(timedelta(hours=1))), "Tue 15 Dec 2026, 19:15 UTC"),
+    ],
+)
 def test_moment_with_timezone_is_displayed_as_UTC(moment, text):
     assert summary.fmt_moment(moment) == text
 
 
-@pytest.mark.parametrize(("moment", "text"), [
-    (SLOT_0.replace(tzinfo=timezone(timedelta(hours=-5))),
-     "15 Dec 03:00"),
-    (SLOT_0,
-     "14 Dec 22:00"),
-    (SLOT_0.replace(tzinfo=timezone(timedelta(hours=1))),
-     "14 Dec 21:00"),
-])
+@pytest.mark.parametrize(
+    ("moment", "text"),
+    [
+        (SLOT_0.replace(tzinfo=timezone(timedelta(hours=-5))), "15 Dec 03:00"),
+        (SLOT_0, "14 Dec 22:00"),
+        (SLOT_0.replace(tzinfo=timezone(timedelta(hours=1))), "14 Dec 21:00"),
+    ],
+)
 def test_halfhour_with_timezone_is_displayed_as_UTC(moment, text):
     assert summary.fmt_halfhour(moment) == text
 
 
-@pytest.mark.parametrize(("td", "text"), [
-    # i.e., SLOT_0, SLOT_0 + td
-    (timedelta(hours=5, minutes=30), "15 Dec 20:30 to 16 Dec 02:00 (11 half-hours)"),
-    (HALF_HOUR, "15 Dec 20:30 to 15 Dec 21:00 (1 half-hour)"),
-])
+@pytest.mark.parametrize(
+    ("td", "text"),
+    [
+        # i.e., SLOT_0, SLOT_0 + td
+        (timedelta(hours=5, minutes=30), "15 Dec 20:30 to 16 Dec 02:00 (11 half-hours)"),
+        (HALF_HOUR, "15 Dec 20:30 to 15 Dec 21:00 (1 half-hour)"),
+    ],
+)
 def test_range_is_formatted_correctly(td, text):
-    start = datetime(2026, 12, 15, 20, 30, tzinfo=timezone.utc)
+    start = datetime(2026, 12, 15, 20, 30, tzinfo=UTC)
     assert summary.fmt_range(summary.TimeRange(start, start + td)) == text
 
 
@@ -68,8 +75,10 @@ def test_consecutive_starts_give_one_range():
 def test_starts_with_gaps_give_more_ranges():
     starts = [SLOT_0 + HALF_HOUR * n for n in range(5)]
     starts += [SLOT_0 + timedelta(hours=10) + HALF_HOUR * n for n in range(2)]
-    expected = [summary.TimeRange(SLOT_0, SLOT_0 + HALF_HOUR * 5),
-                summary.TimeRange(SLOT_0 + timedelta(hours=10), SLOT_0 + timedelta(hours=10) + HALF_HOUR * 2)]
+    expected = [
+        summary.TimeRange(SLOT_0, SLOT_0 + HALF_HOUR * 5),
+        summary.TimeRange(SLOT_0 + timedelta(hours=10), SLOT_0 + timedelta(hours=10) + HALF_HOUR * 2),
+    ]
 
     assert summary.group_halfhours(starts) == expected
 
@@ -77,8 +86,10 @@ def test_starts_with_gaps_give_more_ranges():
 def test_unsorted_starts_are_sorted_before_formatting_ranges():
     starts = [SLOT_0 + timedelta(hours=10) + HALF_HOUR * n for n in range(2)]
     starts += [SLOT_0 + HALF_HOUR * n for n in range(5)]
-    expected = [summary.TimeRange(SLOT_0, SLOT_0 + HALF_HOUR * 5),
-                summary.TimeRange(SLOT_0 + timedelta(hours=10), SLOT_0 + timedelta(hours=10) + HALF_HOUR * 2)]
+    expected = [
+        summary.TimeRange(SLOT_0, SLOT_0 + HALF_HOUR * 5),
+        summary.TimeRange(SLOT_0 + timedelta(hours=10), SLOT_0 + timedelta(hours=10) + HALF_HOUR * 2),
+    ]
 
     assert summary.group_halfhours(starts) == expected
 
@@ -106,20 +117,26 @@ def test_nothing_is_written_outside_github_actions(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize(("retried", "note"), [
-    ([], ""),
-    (["error 1"], "\n\nRetried once: error 1."),
-    (["error 1", "error 2"], "\n\nRetried 2 times: error 1; error 2."),
-])
+@pytest.mark.parametrize(
+    ("retried", "note"),
+    [
+        ([], ""),
+        (["error 1"], "\n\nRetried once: error 1."),
+        (["error 1", "error 2"], "\n\nRetried 2 times: error 1; error 2."),
+    ],
+)
 def test_retry_note_returns_correct_string(retried, note):
     assert summary.retry_note(retried) == note
 
 
-@pytest.mark.parametrize(("dt", "expected"), [
-    (datetime(2026, 12, 21, 20, 7, tzinfo=timezone.utc), datetime(2026, 12, 21, 20, 0, tzinfo=timezone.utc)),
-    (datetime(2026, 12, 21, 20, 37, tzinfo=timezone.utc), datetime(2026, 12, 21, 20, 30, tzinfo=timezone.utc)),
-    (datetime(2026, 12, 21, 20, 0, tzinfo=timezone.utc), datetime(2026, 12, 21, 20, 0, tzinfo=timezone.utc)),
-    (datetime(2026, 12, 21, 20, 30, tzinfo=timezone.utc), datetime(2026, 12, 21, 20, 30, tzinfo=timezone.utc)),
-])
+@pytest.mark.parametrize(
+    ("dt", "expected"),
+    [
+        (datetime(2026, 12, 21, 20, 7, tzinfo=UTC), datetime(2026, 12, 21, 20, 0, tzinfo=UTC)),
+        (datetime(2026, 12, 21, 20, 37, tzinfo=UTC), datetime(2026, 12, 21, 20, 30, tzinfo=UTC)),
+        (datetime(2026, 12, 21, 20, 0, tzinfo=UTC), datetime(2026, 12, 21, 20, 0, tzinfo=UTC)),
+        (datetime(2026, 12, 21, 20, 30, tzinfo=UTC), datetime(2026, 12, 21, 20, 30, tzinfo=UTC)),
+    ],
+)
 def test_start_of_half_hour_rounds_down_to_00_or_30(dt, expected):
     assert summary.start_of_halfhour(dt) == expected

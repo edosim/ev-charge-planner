@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 
 from api import mount_app
 
+
 def test_serves_index_html(tmp_path):
     text_html = "<h1>EV Charge Planner</h1>"
     # mock dist path

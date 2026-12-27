@@ -15,12 +15,16 @@ SCHEDULE_RESPONSES: dict[int | str, dict[str, Any]] = {
                 "examples": {
                     "invalid_parameter": {
                         "summary": "Invalid or missing parameter",
-                        "value": {"detail": [{
-                            "type": "missing",
-                            "loc": ["query", "deadline_date"],
-                            "msg": "Field required",
-                            "input": None,
-                        }]}
+                        "value": {
+                            "detail": [
+                                {
+                                    "type": "missing",
+                                    "loc": ["query", "deadline_date"],
+                                    "msg": "Field required",
+                                    "input": None,
+                                }
+                            ]
+                        },
                     },
                     "deadline_problem": {
                         "summary": "Deadline problem",
@@ -32,14 +36,9 @@ SCHEDULE_RESPONSES: dict[int | str, dict[str, Any]] = {
     },
     503: {
         "model": ErrorMessage,
-        "description": (
-            "Carbon Intensity API unavailable, returned malformed data, "
-            "or returned no forecast."
-        ),
+        "description": ("Carbon Intensity API unavailable, returned malformed data, or returned no forecast."),
         "content": {
-            "application/json": {
-                "example": {"detail": "Carbon Intensity API is unavailable"}
-            },
+            "application/json": {"example": {"detail": "Carbon Intensity API is unavailable"}},
         },
     },
 }

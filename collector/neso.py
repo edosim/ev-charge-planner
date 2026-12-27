@@ -8,7 +8,6 @@ import httpx
 
 from planner import BASE_URL
 
-
 USER_AGENT = "ev-charge-planner forecast collector (https://github.com/edosim/ev-charge-planner)"
 
 
@@ -30,9 +29,11 @@ def fetch_settled(now: datetime, lookback: timedelta, transport: httpx.BaseTrans
     start = now - lookback
     return get_json(f"/intensity/{start:%Y-%m-%dT%H:%MZ}/{now:%Y-%m-%dT%H:%MZ}", transport)
 
+
 def http_is_transient(exc: Exception) -> bool:
     """Network errors, 429 (too many requests) and 5xx (server errors) may pass on a retry."""
     if isinstance(exc, httpx.HTTPStatusError):
         status = exc.response.status_code
         return status == 429 or status >= 500
-    return isinstance(exc, httpx.TransportError)  # the server did not answer: no network, timeout, connection dropped...
+    # the server did not answer: no network, timeout, connection dropped...
+    return isinstance(exc, httpx.TransportError)

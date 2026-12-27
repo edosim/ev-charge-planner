@@ -8,10 +8,9 @@ Weeks run from Monday to Sunday, in UTC. The report only informs: it doesn't fai
 missing, because the health check does the alerting.
 """
 
-
-from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
 import time
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal, LiteralString, TypeVar
 
 import psycopg
@@ -19,8 +18,16 @@ from psycopg.rows import class_row
 from pydantic import BaseModel, ConfigDict
 
 from common import db_is_transient, with_retries
-from summary import (HALF_HOUR, failure_summary, fmt_duration, fmt_moment,
-                     group_halfhours, ranges_as_markdown, retry_note, write_summary)
+from summary import (
+    HALF_HOUR,
+    failure_summary,
+    fmt_duration,
+    fmt_moment,
+    group_halfhours,
+    ranges_as_markdown,
+    retry_note,
+    write_summary,
+)
 
 # --- Forecast collection report ---
 
@@ -96,18 +103,18 @@ class CollectReport(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     day: date
-    snapshots: int                          # number of recorded snapshots
-    biggest_gap: timedelta | None           # largest gap between two snapshots
-    count_missing_half_hours: int           # number of half-hours without a snapshot
-    missing_half_hours: list[datetime]      # half-hours without snapshot
-    manual: int                             # number of triggered_by manual
-    schedule: int                           # number of triggered_by gh schedule
-    cron_job: int                           # number of triggered_by cron-job.org
+    snapshots: int  # number of recorded snapshots
+    biggest_gap: timedelta | None  # largest gap between two snapshots
+    count_missing_half_hours: int  # number of half-hours without a snapshot
+    missing_half_hours: list[datetime]  # half-hours without snapshot
+    manual: int  # number of triggered_by manual
+    schedule: int  # number of triggered_by gh schedule
+    cron_job: int  # number of triggered_by cron-job.org
 
-    complete: int                           # number of snapshots with 96+ slots
-    ended_early: int                        # number of snapshots with 84-95 slots
-    ended_too_early: int                    # number of snapshots with 1-83 slots
-    with_no_slots: int                      # number of snapshots with 0 slots
+    complete: int  # number of snapshots with 96+ slots
+    ended_early: int  # number of snapshots with 84-95 slots
+    ended_too_early: int  # number of snapshots with 1-83 slots
+    with_no_slots: int  # number of snapshots with 0 slots
     longest_early_ending: timedelta | None  # largest difference between expected and actual ending time
 
 
@@ -155,16 +162,16 @@ class SettleReport(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     day: date
-    actuals: int                          # number of slots with an actual value (max 48)
-    forecasts: int                        # number of slots with a forecast value (max 48)
-    missing_actuals: list[datetime]       # slot times without an actual
-    missing_forecasts: list[datetime]     # slot times with an actual but no forecast
+    actuals: int  # number of slots with an actual value (max 48)
+    forecasts: int  # number of slots with a forecast value (max 48)
+    missing_actuals: list[datetime]  # slot times without an actual
+    missing_forecasts: list[datetime]  # slot times with an actual but no forecast
 
-    revised_slots: int                    # number of slots that were revised at least once
-    revisions: int                        # number of times a slot was revised
+    revised_slots: int  # number of slots that were revised at least once
+    revisions: int  # number of times a slot was revised
 
     longest_to_last_revision: timedelta | None  # longest time from a slot's start to settle finding its last revision
-    biggest_change: int                         # largest difference between a slot's highest and lowest actual
+    biggest_change: int  # largest difference between a slot's highest and lowest actual
 
 
 SETTLE_LABELS = {
@@ -223,16 +230,17 @@ STORAGE_TOTAL_QUERY = """
 SELECT pg_database_size(current_database()) AS database_bytes;
 """
 
+
 class StorageReport(BaseModel):
     """One row of STORAGE_REPORT_QUERY"""
 
     model_config = ConfigDict(frozen=True)
 
-    table_name: str                 # name of table
-    total_rows: int | None          # total number of rows
-    week_rows: int | None           # number of rows in time period
-    total_bytes: int                # bytes of whole table
-    week_bytes: int | None          # estimated size gain of table
+    table_name: str  # name of table
+    total_rows: int | None  # total number of rows
+    week_rows: int | None  # number of rows in time period
+    total_bytes: int  # bytes of whole table
+    week_bytes: int | None  # estimated size gain of table
 
 
 # --- Report ---
@@ -240,11 +248,13 @@ class StorageReport(BaseModel):
 MAX_FIELDS = {"biggest_gap", "longest_early_ending", "longest_to_last_revision", "biggest_change"}
 
 
-def table_head(dates: list[date], item: str = 'Item', total: str = 'Total') -> str:
+def table_head(dates: list[date], item: str = "Item", total: str = "Total") -> str:
     """Creates the table header in markdown. `item` and `total` are the labels
     of the first two columns. The rest are weekdays, e.g., 'Mon'."""
-    return (f"| {' | '.join([item, total, *[WEEKDAYS_SHORT[d.weekday()] for d in dates]])} |\n"
-            f"| -- |{' --: |' * (len(dates) + 1)}")
+    return (
+        f"| {' | '.join([item, total, *[WEEKDAYS_SHORT[d.weekday()] for d in dates]])} |\n"
+        f"| -- |{' --: |' * (len(dates) + 1)}"
+    )
 
 
 def fmt_value(value: str | int | timedelta | None) -> str:
@@ -276,11 +286,14 @@ def report_to_line(rows: list[CollectReport] | list[SettleReport], field: str, l
 
 
 def collect_report_summary(rows: list[CollectReport]) -> str:
-    """The snapshot collection section of the report.
-    """
+    """The snapshot collection section of the report."""
     missing = sum(r.count_missing_half_hours for r in rows)
-    lines = [f"## Forecast collection, {rows[0].day:%d %b} to {rows[-1].day:%d %b}", "",
-             f"**{missing} of {48 * len(rows)} half-hours without a snapshot.**", ""]
+    lines = [
+        f"## Forecast collection, {rows[0].day:%d %b} to {rows[-1].day:%d %b}",
+        "",
+        f"**{missing} of {48 * len(rows)} half-hours without a snapshot.**",
+        "",
+    ]
 
     lines += [table_head([r.day for r in rows], total="Total/Max")]
 
@@ -291,8 +304,7 @@ def collect_report_summary(rows: list[CollectReport]) -> str:
     for row in rows:
         missing_half_hours += row.missing_half_hours
     if missing_half_hours:
-        lines += ["", "Half-hours without a snapshot:", "",
-                  ranges_as_markdown(group_halfhours(missing_half_hours))]
+        lines += ["", "Half-hours without a snapshot:", "", ranges_as_markdown(group_halfhours(missing_half_hours))]
     return "\n".join(lines)
 
 
@@ -302,8 +314,12 @@ def settle_report_summary(rows: list[SettleReport]) -> str:
     revised = sum(r.revised_slots for r in rows)
     biggest_change = max(r.biggest_change for r in rows)
     revised_text = f"{revised} were revised by at most {biggest_change} gCO₂/kWh" if revised else "none were revised"
-    lines = [f"## Actuals and final forecasts, {rows[0].day:%d %b} to {rows[-1].day:%d %b}", "",
-             f"**{actuals} of {48 * len(rows)} half-hours have an actual; {revised_text}.**", ""]
+    lines = [
+        f"## Actuals and final forecasts, {rows[0].day:%d %b} to {rows[-1].day:%d %b}",
+        "",
+        f"**{actuals} of {48 * len(rows)} half-hours have an actual; {revised_text}.**",
+        "",
+    ]
 
     lines += [table_head([r.day for r in rows], total="Total/Max")]
 
@@ -314,15 +330,18 @@ def settle_report_summary(rows: list[SettleReport]) -> str:
     for row in rows:
         missing_actuals += row.missing_actuals
     if missing_actuals:
-        lines += ["", "Half-hours without an actual value:", "",
-            ranges_as_markdown(group_halfhours(missing_actuals))]
+        lines += ["", "Half-hours without an actual value:", "", ranges_as_markdown(group_halfhours(missing_actuals))]
 
     missing_forecasts = []
     for row in rows:
         missing_forecasts += row.missing_forecasts
     if missing_forecasts:
-        lines += ["", "Half-hours with an actual value but no forecast value:", "",
-            ranges_as_markdown(group_halfhours(missing_forecasts)),]
+        lines += [
+            "",
+            "Half-hours with an actual value but no forecast value:",
+            "",
+            ranges_as_markdown(group_halfhours(missing_forecasts)),
+        ]
 
     return "\n".join(lines)
 
@@ -343,8 +362,7 @@ def fmt_storage(size: int | None, unit: Literal["k", "M", "G"], precision: int =
 
 def storage_report_summary(total_storage: int, rows: list[StorageReport], dates: tuple[datetime, datetime]) -> str:
     """The storage section of the report."""
-    table = ["| Table | Total rows | Rows this week | Total size / kB | Size this week / kB |",
-             f"| -- |{' --: |' * 4}"]
+    table = ["| Table | Total rows | Rows this week | Total size / kB | Size this week / kB |", f"| -- |{' --: |' * 4}"]
 
     totals = [0] * 4
     for row in rows:
@@ -355,7 +373,7 @@ def storage_report_summary(total_storage: int, rows: list[StorageReport], dates:
             f"| {' | '.join([fmt_value(v) for v in counts] + [fmt_storage(v, 'k') for v in size])} |",
         ]
 
-        totals = [t + v if v is not None else t for t, v in zip(totals, values[1:])]
+        totals = [t + v if v is not None else t for t, v in zip(totals, values[1:], strict=True)]
 
     table += [
         f"| Total | {' | '.join([fmt_value(v) for v in totals[:2]] + [fmt_storage(v, 'k') for v in totals[2:]])} |"
@@ -363,9 +381,13 @@ def storage_report_summary(total_storage: int, rows: list[StorageReport], dates:
 
     weekly_storage = totals[-1]
     in_a_year = total_storage + weekly_storage * 52
-    lines = [f"## Storage, {dates[0]:%d %b} to {dates[-1] - HALF_HOUR:%d %b}", "",
-             f"**{fmt_storage(total_storage, 'M', 2)} MB of 1 GB used ({total_storage / 1e9:.1%}).** "
-             f"At this week's rate, {fmt_storage(in_a_year, 'M', 2)} MB in a year.", ""]
+    lines = [
+        f"## Storage, {dates[0]:%d %b} to {dates[-1] - HALF_HOUR:%d %b}",
+        "",
+        f"**{fmt_storage(total_storage, 'M', 2)} MB of 1 GB used ({total_storage / 1e9:.1%}).** "
+        f"At this week's rate, {fmt_storage(in_a_year, 'M', 2)} MB in a year.",
+        "",
+    ]
     return "\n".join(lines + table)
 
 
@@ -380,17 +402,12 @@ def read_rows(
         return cur.execute(query, {"start": start, "end": end}).fetchall()
 
 
-def report(
-    database_url: str,
-    *,
-    now: datetime | None = None,
-    sleep: Callable[[float], None] = time.sleep
-) -> int:
+def report(database_url: str, *, now: datetime | None = None, sleep: Callable[[float], None] = time.sleep) -> int:
     """Write the weekly report for the last full week before `now`. Returns the exit code.
 
     The actuals section covers the week before that one."""
 
-    checked_at = now or datetime.now(timezone.utc)
+    checked_at = now or datetime.now(UTC)
     week_end = (checked_at - timedelta(days=checked_at.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
     week_start = settle_end = week_end - timedelta(days=7)
     settle_start = settle_end - timedelta(days=7)
@@ -408,9 +425,7 @@ def report(
     retried: list[str] = []
 
     with failure_summary("Weekly report not completed", run, "The database read"):
-        collected, settled, storage, total = with_retries(
-            read, db_is_transient, "Database read", sleep, retried
-        )
+        collected, settled, storage, total = with_retries(read, db_is_transient, "Database read", sleep, retried)
 
     lines = ["# Weekly report", "", run, ""]
     lines += [
@@ -418,7 +433,7 @@ def report(
         "\n",
         settle_report_summary(settled),
         "\n",
-        storage_report_summary(total, storage, (week_start, week_end))
+        storage_report_summary(total, storage, (week_start, week_end)),
     ]
     markdown = "\n".join(lines) + retry_note(retried)
     print(markdown)

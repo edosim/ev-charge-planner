@@ -1,19 +1,18 @@
-
-from datetime import datetime, timezone
-import httpx
+from datetime import UTC, datetime
 from typing import assert_never
+
+import httpx
 
 from schemas import ChargeRequest, ForecastResponse, Slot
 
 BASE_URL = "https://api.carbonintensity.org.uk"
 
 
-async def fetch_forecast(client: httpx.AsyncClient,
-                         now: datetime | None = None) -> list[Slot]:
+async def fetch_forecast(client: httpx.AsyncClient, now: datetime | None = None) -> list[Slot]:
     """Fetch data from Carbon intensity API. Return slots up to where
     `slot.intensity.forecast is None`."""
     if now is None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
     timestamp = now.strftime("%Y-%m-%dT%H:%MZ")
 
     resp = await client.get(f"{BASE_URL}/intensity/{timestamp}/fw48h", timeout=10)
@@ -27,6 +26,7 @@ async def fetch_forecast(client: httpx.AsyncClient,
         slots_usable.append(slot)
     return slots_usable
 
+
 def discrete_mode(slots: list[Slot], request: ChargeRequest) -> list[Slot]:
     """Calculates the slots that give the lowest possible emissions, while keeping the last
     slot partial."""
@@ -35,7 +35,7 @@ def discrete_mode(slots: list[Slot], request: ChargeRequest) -> list[Slot]:
 
     for i in range(request.slots_needed - 1, len(slots)):
         # Get best slots before current slot
-        greenest_slots = sorted(slots[:i], key=lambda s: s.forecast)[:request.slots_needed - 1]
+        greenest_slots = sorted(slots[:i], key=lambda s: s.forecast)[: request.slots_needed - 1]
         plan = greenest_slots + [slots[i]]
         emission = emissions_kg(plan, request)
         if emission < lowest_emission:
@@ -62,11 +62,14 @@ def plan_charge(slots: list[Slot], request: ChargeRequest) -> tuple[list[Slot], 
                 return discrete_mode(slots_available, request), request.charge_needed_kwh, True
             case "continuous":
                 # Get minimum emission window
-                idx = min(range(len(slots_available) - request.slots_needed + 1),
-                          key=lambda i: emissions_kg(slots_available[i:i + request.slots_needed], request))
-                return slots_available[idx:idx + request.slots_needed], request.charge_needed_kwh, True
+                idx = min(
+                    range(len(slots_available) - request.slots_needed + 1),
+                    key=lambda i: emissions_kg(slots_available[i : i + request.slots_needed], request),
+                )
+                return slots_available[idx : idx + request.slots_needed], request.charge_needed_kwh, True
             case _:
                 assert_never(request.mode)
+
 
 def emissions_kg(slots: list[Slot], request: ChargeRequest) -> float:
     """CO2 emissions in kg for charging in `slots`, in order, until

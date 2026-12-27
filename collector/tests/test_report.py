@@ -4,20 +4,29 @@ The `fill_…` functions store the data that a test expects the queries to repor
 `collector_url` or `analyst_url` need the local Postgres (see conftest.py) and are skipped without it.
 """
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import psycopg
-from psycopg.rows import class_row
 import pytest
+from psycopg.rows import class_row
 
 import report
 from helpers import HALF_HOUR
 
 # -- forecast collection ---
 
+
 def collect_day(
-    day, *, missing=(), manual=0, schedule=0, ended_early=0, ended_too_early=0, with_no_slots=0,
-    biggest_gap: timedelta | None = HALF_HOUR, longest_early_ending: timedelta | None = timedelta(0),
+    day,
+    *,
+    missing=(),
+    manual=0,
+    schedule=0,
+    ended_early=0,
+    ended_too_early=0,
+    with_no_slots=0,
+    biggest_gap: timedelta | None = HALF_HOUR,
+    longest_early_ending: timedelta | None = timedelta(0),
 ):
     """One day of the forecast report. Without changes: 48 complete snapshots, all from cron-job.org.
 
@@ -43,7 +52,7 @@ def collect_day(
 
 def half_hours(day, *numbers):
     """Start times of a December day's half-hours, by number: 0 is 00:00, 47 is 23:30."""
-    return [datetime(2026, 12, day, tzinfo=timezone.utc) + HALF_HOUR * n for n in numbers]
+    return [datetime(2026, 12, day, tzinfo=UTC) + HALF_HOUR * n for n in numbers]
 
 
 GOOD_COLLECT_WEEK = [collect_day(date(2026, 12, d)) for d in range(14, 21)]
@@ -52,17 +61,34 @@ GOOD_COLLECT_WEEK = [collect_day(date(2026, 12, d)) for d in range(14, 21)]
 BAD_COLLECT_WEEK = [
     # the last snapshot before this week was at 22:07 on Sunday
     collect_day(date(2026, 12, 14), biggest_gap=timedelta(hours=2)),
-    collect_day(date(2026, 12, 15), missing=half_hours(15, 36, 47), schedule=1, ended_early=5,
-                biggest_gap=timedelta(hours=1), longest_early_ending=timedelta(hours=6)),
-    collect_day(date(2026, 12, 16), missing=half_hours(16, 0), manual=2, ended_early=3,
-                biggest_gap=timedelta(minutes=90), longest_early_ending=timedelta(hours=1)),
+    collect_day(
+        date(2026, 12, 15),
+        missing=half_hours(15, 36, 47),
+        schedule=1,
+        ended_early=5,
+        biggest_gap=timedelta(hours=1),
+        longest_early_ending=timedelta(hours=6),
+    ),
+    collect_day(
+        date(2026, 12, 16),
+        missing=half_hours(16, 0),
+        manual=2,
+        ended_early=3,
+        biggest_gap=timedelta(minutes=90),
+        longest_early_ending=timedelta(hours=1),
+    ),
     # no snapshots at all
-    collect_day(date(2026, 12, 17), missing=half_hours(17, *range(48)),
-                biggest_gap=None, longest_early_ending=None),
-    collect_day(date(2026, 12, 18), schedule=3, ended_early=1,
-                biggest_gap=timedelta(hours=24, minutes=30), longest_early_ending=HALF_HOUR),
-    collect_day(date(2026, 12, 19), ended_too_early=12, with_no_slots=11,
-                longest_early_ending=timedelta(hours=6, minutes=30)),
+    collect_day(date(2026, 12, 17), missing=half_hours(17, *range(48)), biggest_gap=None, longest_early_ending=None),
+    collect_day(
+        date(2026, 12, 18),
+        schedule=3,
+        ended_early=1,
+        biggest_gap=timedelta(hours=24, minutes=30),
+        longest_early_ending=HALF_HOUR,
+    ),
+    collect_day(
+        date(2026, 12, 19), ended_too_early=12, with_no_slots=11, longest_early_ending=timedelta(hours=6, minutes=30)
+    ),
     # every response was empty
     collect_day(date(2026, 12, 20), with_no_slots=48, longest_early_ending=None),
 ]
@@ -97,7 +123,7 @@ def test_collect_summary_lists_missing_half_hours_as_ranges():
         "Half-hours without a snapshot:",
         "",
         "- 15 Dec 18:00 to 15 Dec 18:30 (1 half-hour)",
-        "- 15 Dec 23:30 to 16 Dec 00:30 (2 half-hours)",      # across midnight
+        "- 15 Dec 23:30 to 16 Dec 00:30 (2 half-hours)",  # across midnight
         "- 17 Dec 00:00 to 18 Dec 00:00 (48 half-hours)",
     ]
 
@@ -123,9 +149,10 @@ def test_collect_summary_picks_correct_weekday_and_number_of_days():
     assert lines[4] == "| Item | Total/Max | Sun | Mon | Tue | Wed | Thu | Fri |"
     assert lines[5] == "| -- | --: | --: | --: | --: | --: | --: | --: |"
 
+
 # --- Forecast collection, from the database ---
 
-WEEK_START = datetime(2026, 12, 14, tzinfo=timezone.utc)
+WEEK_START = datetime(2026, 12, 14, tzinfo=UTC)
 WEEK_END = WEEK_START + timedelta(days=7)
 
 
@@ -136,15 +163,15 @@ def fill_snapshots(collector_url, week):
     runs come on top, at 20 minutes past.
     """
     runs = [
-        (WEEK_START - timedelta(hours=1, minutes=53), "cron-job.org", 96),    # Sunday 22:07
-        (WEEK_END + timedelta(minutes=7), "cron-job.org", 96),                # next Monday 00:07
+        (WEEK_START - timedelta(hours=1, minutes=53), "cron-job.org", 96),  # Sunday 22:07
+        (WEEK_END + timedelta(minutes=7), "cron-job.org", 96),  # next Monday 00:07
     ]
     for day in week:
-        midnight = datetime(day.day.year, day.day.month, day.day.day, tzinfo=timezone.utc)
+        midnight = datetime(day.day.year, day.day.month, day.day.day, tzinfo=UTC)
         ran = [t for t in (midnight + HALF_HOUR * n for n in range(48)) if t not in day.missing_half_hours]
         times = [(t + timedelta(minutes=7), "cron-job.org") for t in ran]
-        times += [(t + timedelta(minutes=20), "manual") for t in ran[:day.manual]]
-        times += [(t + timedelta(minutes=20), "schedule") for t in ran[:day.schedule]]
+        times += [(t + timedelta(minutes=20), "manual") for t in ran[: day.manual]]
+        times += [(t + timedelta(minutes=20), "schedule") for t in ran[: day.schedule]]
 
         shortest = 96 - (day.longest_early_ending or timedelta(0)) // HALF_HOUR
         slot_counts = (
@@ -161,7 +188,7 @@ def fill_snapshots(collector_url, week):
                         THEN date_bin('30 minutes', fetched_at, timestamptz '2000-01-01Z') END
             FROM unnest(%s::timestamptz[], %s::text[], %s::smallint[]) AS r(fetched_at, triggered_by, slot_count)
             """,
-            [list(column) for column in zip(*runs)],
+            [list(column) for column in zip(*runs, strict=True)],
         )
         conn.execute(
             """
@@ -186,12 +213,16 @@ def test_collect_query_reads_the_week_from_the_database(collector_url, analyst_u
 
 
 def settle_day(
-    day, *, missing_actuals=(), missing_forecasts=(),
-    revised_slots=0, revisions=0,
-    longest_to_last_revision=None, biggest_change=0
+    day,
+    *,
+    missing_actuals=(),
+    missing_forecasts=(),
+    revised_slots=0,
+    revisions=0,
+    longest_to_last_revision=None,
+    biggest_change=0,
 ):
-    """One day of the settle report. Without changes: 48 slots with actual and forecast, and no revisions.
-    """
+    """One day of the settle report. Without changes: 48 slots with actual and forecast, and no revisions."""
     actuals = 48 - len(missing_actuals)
     forecasts = actuals - len(missing_forecasts)
     return report.SettleReport(
@@ -212,21 +243,29 @@ GOOD_SETTLE_WEEK = [settle_day(date(2026, 12, d)) for d in range(7, 14)]
 # Every day different
 BAD_SETTLE_WEEK = [
     # 1 revision per slot
-    settle_day(date(2026, 12, 7), revised_slots=29, revisions=29,
-               longest_to_last_revision=timedelta(hours=18, minutes=12),
-               biggest_change=7),
+    settle_day(
+        date(2026, 12, 7),
+        revised_slots=29,
+        revisions=29,
+        longest_to_last_revision=timedelta(hours=18, minutes=12),
+        biggest_change=7,
+    ),
     # more than 1 revision per slot
-    settle_day(date(2026, 12, 8), revised_slots=29, revisions=35,
-               longest_to_last_revision=timedelta(hours=6, minutes=10),
-               biggest_change=9),
+    settle_day(
+        date(2026, 12, 8),
+        revised_slots=29,
+        revisions=35,
+        longest_to_last_revision=timedelta(hours=6, minutes=10),
+        biggest_change=9,
+    ),
     # missing actuals
-    settle_day(date(2026, 12, 9), missing_actuals = half_hours(9, *range(36, 48))),
+    settle_day(date(2026, 12, 9), missing_actuals=half_hours(9, *range(36, 48))),
     # missing actuals whole day
-    settle_day(date(2026, 12, 10), missing_actuals = half_hours(10, *range(48))),
+    settle_day(date(2026, 12, 10), missing_actuals=half_hours(10, *range(48))),
     # missing forecasts only
-    settle_day(date(2026, 12, 11), missing_forecasts = half_hours(11, 3, 4, 5)),
+    settle_day(date(2026, 12, 11), missing_forecasts=half_hours(11, 3, 4, 5)),
     # missing actuals and forecast
-    settle_day(date(2026, 12, 12), missing_actuals = half_hours(12, 4), missing_forecasts = half_hours(12, 3)),
+    settle_day(date(2026, 12, 12), missing_actuals=half_hours(12, 4), missing_forecasts=half_hours(12, 3)),
     settle_day(date(2026, 12, 13)),
 ]
 
@@ -260,7 +299,7 @@ def test_settle_summary_shows_missing_slots_as_ranges():
         "Half-hours with an actual value but no forecast value:",
         "",
         "- 11 Dec 01:30 to 11 Dec 03:00 (3 half-hours)",
-        "- 12 Dec 01:30 to 12 Dec 02:00 (1 half-hour)"
+        "- 12 Dec 01:30 to 12 Dec 02:00 (1 half-hour)",
     ]
 
 
@@ -282,7 +321,7 @@ def test_settle_summary_picks_correct_weekday_and_number_of_days():
 
 # --- Settle, from the database ---
 
-SETTLE_START = datetime(2026, 12, 7, tzinfo=timezone.utc)
+SETTLE_START = datetime(2026, 12, 7, tzinfo=UTC)
 SETTLE_END = SETTLE_START + timedelta(days=7)
 
 
@@ -294,15 +333,19 @@ def fill_settled(collector_url: str, week: list[report.SettleReport]) -> None:
     An actual that is revised twice goes up and back down, so comparing only its first and last versions fails too.
     A revised half-hour first has no final forecast, so only its latest version matches the report.
     """
+
     def versions(
-            slot_start: datetime, revisions: int, change: int, last_after: timedelta,
-            final_forecast: int | None = 110
+        slot_start: datetime, revisions: int, change: int, last_after: timedelta, final_forecast: int | None = 110
     ) -> list[tuple[datetime, datetime, int, int | None]]:
         # versions are an hour apart; `last_after` is the time from the half-hour's start to the last one
         first_fetch = slot_start + last_after - timedelta(hours=revisions)
         return [
-            (slot_start, first_fetch + timedelta(hours=n), 100 + change * (n % 2),
-             final_forecast if n == revisions else None)
+            (
+                slot_start,
+                first_fetch + timedelta(hours=n),
+                100 + change * (n % 2),
+                final_forecast if n == revisions else None,
+            )
             for n in range(revisions + 1)
         ]
 
@@ -310,14 +353,15 @@ def fill_settled(collector_url: str, week: list[report.SettleReport]) -> None:
     rows = versions(SETTLE_START - HALF_HOUR, 1, 50, timedelta(days=5))
     rows += versions(SETTLE_END, 1, 50, timedelta(days=5))
     for day in week:
-        midnight = datetime(day.day.year, day.day.month, day.day.day, tzinfo=timezone.utc)
+        midnight = datetime(day.day.year, day.day.month, day.day.day, tzinfo=UTC)
         settled = [t for t in (midnight + HALF_HOUR * n for n in range(48)) if t not in day.missing_actuals]
         longest = day.longest_to_last_revision or timedelta(days=1)
         for n, slot_start in enumerate(settled):
             # share the day's revisions out over its first `revised_slots` half-hours
             revisions = len(range(n, day.revisions, day.revised_slots)) if n < day.revised_slots else 0
             rows += versions(
-                slot_start, revisions,
+                slot_start,
+                revisions,
                 change=max(day.biggest_change - n, 0),
                 last_after=longest - timedelta(minutes=n),
                 final_forecast=None if slot_start in day.missing_forecasts else 110,
@@ -329,7 +373,7 @@ def fill_settled(collector_url: str, week: list[report.SettleReport]) -> None:
             INSERT INTO settled_slot (slot_start, fetched_at, actual, final_forecast)
             SELECT * FROM unnest(%s::timestamptz[], %s::timestamptz[], %s::smallint[], %s::smallint[])
             """,
-            [list(column) for column in zip(*rows)],
+            [list(column) for column in zip(*rows, strict=True)],
         )
 
 
@@ -343,13 +387,16 @@ def test_settle_query_reads_the_week_from_the_database(collector_url, analyst_ur
 
 
 # --- storage ---
-@pytest.mark.parametrize(("size", "unit", "precision", "expected"), [
-    (1_000_000_000, "k", 0, "1,000,000"),
-    (1_000_000_000, "M", 0, "1,000"),
-    (1_000_000_000, "G", 0, "1"),
-    (1_000_000, "k", 2, "1,000.00"),
-    (5_000_000, "M", 2, "5.00"),
-])
+@pytest.mark.parametrize(
+    ("size", "unit", "precision", "expected"),
+    [
+        (1_000_000_000, "k", 0, "1,000,000"),
+        (1_000_000_000, "M", 0, "1,000"),
+        (1_000_000_000, "G", 0, "1"),
+        (1_000_000, "k", 2, "1,000.00"),
+        (5_000_000, "M", 2, "5.00"),
+    ],
+)
 def test_fmt_storage_gives_correct_precision_and_unit(size, unit, precision, expected):
     assert report.fmt_storage(size, unit, precision) == expected
 
@@ -366,12 +413,12 @@ def storage_table(table_name, factor=1) -> report.StorageReport:
         total_rows=total_rows,
         week_rows=week_rows,
         total_bytes=total_bytes,
-        week_bytes=week_bytes
+        week_bytes=week_bytes,
     )
 
 
 STORAGE = [storage_table(str(i), i) for i in range(1, 5)]
-TOTAL_STORAGE = sum((s.total_bytes for s in STORAGE)) + 7200000
+TOTAL_STORAGE = sum(s.total_bytes for s in STORAGE) + 7200000
 
 
 def test_storage_summary_shows_table_and_storage_estimate():
@@ -398,7 +445,8 @@ def test_table_without_values_shows_na_and_totals_ignores_them():
             week_rows=None,
             total_bytes=50000,
             week_bytes=None,
-    )]
+        )
+    ]
     lines = report.storage_report_summary(TOTAL_STORAGE, storage, (WEEK_START, WEEK_END)).splitlines()
 
     assert lines[10:12] == [
@@ -406,14 +454,17 @@ def test_table_without_values_shows_na_and_totals_ignores_them():
         "| Total | 5,000 | 2,500 | 2,050 | 1,000 |",
     ]
 
+
 def test_no_table_with_values():
-    storage = [report.StorageReport(
-        table_name="test",
-        total_rows=None,
-        week_rows=None,
-        total_bytes=50000,
-        week_bytes=None,
-    )]
+    storage = [
+        report.StorageReport(
+            table_name="test",
+            total_rows=None,
+            week_rows=None,
+            total_bytes=50000,
+            week_bytes=None,
+        )
+    ]
     lines = report.storage_report_summary(7_200_000, storage, (WEEK_START, WEEK_END)).splitlines()
 
     assert lines[2] == "**7.20 MB of 1 GB used (0.7%).** At this week's rate, 7.20 MB in a year."
@@ -427,11 +478,11 @@ def test_no_table_with_values():
 
 # (fetched_at, slot_count): 5 snapshots with 378 forecasts, of which 3 with 186 are in the week
 STORAGE_SNAPSHOTS = [
-    (WEEK_START - timedelta(minutes=1), 96),    # just before the week
-    (WEEK_START, 96),                           # the first moment that counts
+    (WEEK_START - timedelta(minutes=1), 96),  # just before the week
+    (WEEK_START, 96),  # the first moment that counts
     (WEEK_START + timedelta(days=3), 90),
-    (WEEK_END - timedelta(minutes=1), 0),       # empty: a raw body, but no forecasts
-    (WEEK_END, 96),                             # the first moment that doesn't count
+    (WEEK_END - timedelta(minutes=1), 0),  # empty: a raw body, but no forecasts
+    (WEEK_END, 96),  # the first moment that doesn't count
 ]
 
 # (fetched_at, slots): 100 rows, of which 60 are in the week
@@ -475,17 +526,13 @@ def fill_storage(
         )
         cur.executemany(
             "INSERT INTO settled_slot (slot_start, fetched_at, actual, final_forecast) VALUES (%s, %s, 100, 110)",
-            [
-                (WEEK_START - HALF_HOUR * n, fetched_at)
-                for fetched_at, slots in settled
-                for n in range(1, slots + 1)
-            ],
+            [(WEEK_START - HALF_HOUR * n, fetched_at) for fetched_at, slots in settled for n in range(1, slots + 1)],
         )
 
 
 def test_storage_query_counts_rows_and_measures_sizes(collector_url, analyst_url):
     fill_storage(collector_url, STORAGE_SNAPSHOTS, STORAGE_SETTLED)
-    counts = {                          # total rows, rows in the week
+    counts = {  # total rows, rows in the week
         "forecast_snapshot": (5, 3),
         "forecast_raw": (5, 3),
         "forecast_value": (378, 186),
@@ -495,9 +542,11 @@ def test_storage_query_counts_rows_and_measures_sizes(collector_url, analyst_url
     with psycopg.connect(analyst_url) as conn, conn.cursor(row_factory=class_row(report.StorageReport)) as cur:
         rows = cur.execute(report.STORAGE_REPORT_QUERY, {"start": WEEK_START, "end": WEEK_END}).fetchall()
         # sizes depend on Postgres, so get them instead of writing them here
-        sizes: dict[str, int] = dict(conn.execute(
-            "SELECT t, pg_total_relation_size(t::regclass) FROM unnest(%s::text[]) AS t", [list(counts)]
-        ).fetchall())
+        sizes: dict[str, int] = dict(
+            conn.execute(
+                "SELECT t, pg_total_relation_size(t::regclass) FROM unnest(%s::text[]) AS t", [list(counts)]
+            ).fetchall()
+        )
 
     assert {row.table_name: row for row in rows} == {
         table: report.StorageReport(
@@ -524,11 +573,15 @@ def test_storage_query_on_empty_tables(analyst_url):
 
 # --- The whole report, from the database ---
 
-@pytest.mark.parametrize("now", [
-    WEEK_END,                                                       # Monday 00:00
-    WEEK_END + timedelta(hours=10),
-    WEEK_END + timedelta(days=6, hours=23, minutes=59, seconds=59)  # Sunday 23:59:59
-])
+
+@pytest.mark.parametrize(
+    "now",
+    [
+        WEEK_END,  # Monday 00:00
+        WEEK_END + timedelta(hours=10),
+        WEEK_END + timedelta(days=6, hours=23, minutes=59, seconds=59),  # Sunday 23:59:59
+    ],
+)
 def test_report_covers_the_right_weeks(now, collector_url, analyst_url, tmp_path, monkeypatch):
     fill_snapshots(collector_url, BAD_COLLECT_WEEK)
     fill_settled(collector_url, BAD_SETTLE_WEEK)

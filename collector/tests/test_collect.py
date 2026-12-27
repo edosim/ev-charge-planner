@@ -9,6 +9,7 @@ import pytest
 import collect
 import forecast
 
+
 @pytest.mark.parametrize("command", ["forecast", "settle", "health", "report"])
 def test_missing_database_url_exits_with_2(monkeypatch, capsys, command):
     monkeypatch.delenv("DATABASE_URL", raising=False)
@@ -27,6 +28,7 @@ def test_unknown_trigger_exits_with_2_before_fetching(monkeypatch, capsys, trigg
     monkeypatch.setattr(forecast, "fetch_body", fail_if_called)
     assert collect.main(["forecast"]) == 2
     assert "TRIGGER" in capsys.readouterr().err
+
 
 @pytest.mark.parametrize("command", ["health", "report"])
 def test_operational_error_does_not_expose_host(monkeypatch, capsys, command):
