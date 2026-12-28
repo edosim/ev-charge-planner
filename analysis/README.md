@@ -62,11 +62,11 @@ pip install -r backend/requirements.txt
 python analysis/savings_analysis.py
 ```
 
-The script imports the planner from `backend/planner.py`, so it measures the same code the app runs. It downloads the data from the Carbon Intensity API, so it needs an internet connection. 
+The script imports the planner from `backend/planner.py`, so it measures the same code the app runs. It downloads the data from the Carbon Intensity API, so it needs an internet connection.
 
 The analysis tests run with the backend tests: `cd backend && mypy && pytest`.
 
 ## Files
 
 - `savings_analysis.py` downloads the data and runs the analysis.
-- `tests/test_analysis.py` tests the date chunking and the missing-data helper.
+- `tests/test_analysis.py` tests the date chunking, the missing-data helper, and skipping incomplete nights.
