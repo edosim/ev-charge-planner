@@ -1,3 +1,4 @@
+import itertools
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -7,7 +8,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 from constants import UK
 from planner import BASE_URL, plan_charge
-from schemas import ChargeRequest, ForecastResponse, Slot
+from schemas import ChargeRequest, Slot
 
 CHARGE_NEEDED = 28  # kWh
 CHARGE_RATE = 7  # kW
@@ -23,8 +24,7 @@ END_DATE = "2026-10-01"
 def fetch_forecast(start: str, end: str) -> list[Slot]:
     resp = httpx.get(f"{BASE_URL}/intensity/{start}/{end}", timeout=10)
     resp.raise_for_status()
-    slots = ForecastResponse.model_validate(resp.json()).data
-    return slots
+    return [Slot.model_validate(s) for s in resp.json()["data"]]
 
 
 def split_dates_by_num_days(
@@ -63,15 +63,31 @@ def all_present(values: list[int | None]) -> list[int] | None:
         return None
 
 
-def main(start: str, end: str) -> None:
+def enough_slots(slots: list[Slot], start: datetime, deadline: datetime) -> bool:
+    """Check that for a given night the `start` time is in the list of slots,
+    the slots are consecutive (present) up until the deadline."""
 
-    # turn into datetime objects
+    if start not in [s.start for s in slots]:
+        return False
+    # Check if they are consecutive
+    for previous, current in itertools.pairwise(slots):
+        if previous.end != current.start:
+            return False
+        if current.end >= deadline:
+            return True
+    return False
+
+
+def main(start: str, end: str) -> None:
+    """Run savings analysis for each night from `start` to `end` ('YYYY-MM-DD').
+    Nights with `null` values or not all slots between '19:00' and '07:00' local time (BST or GMT) are skipped."""
+
     start_date = datetime.strptime(start, "%Y-%m-%d")
     end_date = datetime.strptime(end, "%Y-%m-%d")
 
     dates_to_fetch = split_dates_by_num_days(start_date, end_date, 14)
 
-    # Fetch slots
+    # Fetch and validate slots
     slots = []
     for chunk_start, chunk_end in dates_to_fetch:
         slots += fetch_forecast(chunk_start, chunk_end)
@@ -94,8 +110,16 @@ def main(start: str, end: str) -> None:
             # change days (which is what we want)
             deadline = date_uk + timedelta(hours=12)
 
-            # this could add 47 or 49 hours but it doesn't matter because use the first 12
-            slots_of_date = [s for s in slots if s.start >= date_uk and s.end <= date_uk + timedelta(hours=48)]
+            slots_of_date = [s for s in slots if s.start >= date_uk and s.end <= deadline]
+
+            # Skip the night if a half-hour or a forecast is missing
+            if (
+                not enough_slots(slots_of_date, date_uk, deadline)
+                or all_present([s.intensity.forecast for s in slots_of_date]) is None
+            ):
+                dates_skipped.append(date_uk)
+                date_utc += timedelta(days=1)
+                continue
 
             request_input = {
                 "charge_needed_kwh": CHARGE_NEEDED,
@@ -107,15 +131,15 @@ def main(start: str, end: str) -> None:
 
             chosen, *_ = plan_charge(slots_of_date, request)
 
-            forecasts_current = all_present([s.intensity.forecast for s in chosen])
+            # Check that slots chosen by plan do not have null actual values
             actuals_current = all_present([s.intensity.actual for s in chosen])
             charge_now_current = all_present([s.intensity.actual for s in slots_of_date[: len(chosen)]])
 
-            # If any forecast or actual is None skip that night
-            if forecasts_current is None or actuals_current is None or charge_now_current is None:
+            # If any actual of a plan is None skip that night
+            if actuals_current is None or charge_now_current is None:
                 dates_skipped.append(date_uk)
             else:
-                forecasts.append(sum(forecasts_current))
+                forecasts.append(sum(s.forecast for s in chosen))
                 actuals.append(sum(actuals_current))
                 charge_nows.append(sum(charge_now_current))
 
@@ -140,7 +164,9 @@ def main(start: str, end: str) -> None:
         print(f"---- {mode.capitalize()} mode ----")
         if dates_skipped:
             skipped = ", ".join(d.strftime("%d/%m/%Y") for d in dates_skipped)
-            print(f"Nights starting on {skipped} were skipped because they contained null values.")
+            print(
+                f"Nights starting on {skipped} were skipped because a half-hour was missing, or a forecast or actual was null."
+            )
         print(f"Predicted emissions: {forecasts_total:.3f} kg ({forecasts_total / days_counted:.3f} kg/day)")
         print(f"Actual emissions: {actuals_total:.3f} kg ({actuals_total / days_counted:.3f} kg/day)")
         print(f"'Charge now' emissions: {charge_nows_total:.3f} kg ({charge_nows_total / days_counted:.3f} kg/day)")
