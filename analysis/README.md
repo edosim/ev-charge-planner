@@ -71,3 +71,4 @@ The analysis tests run with the backend tests: `cd backend && mypy && pytest`.
 - `savings_analysis.py` downloads the data and runs the analysis.
 - `tests/test_analysis.py` tests the date chunking, the missing-data helper, and skipping incomplete nights.
 - `sql/nights_as_of.sql` returns, for each night, the forecast as it stood at 19:00, with the actual values. It reads the collector's database, and its tests are in `collector/tests/test_nights_as_of.py`.
+- `sql/planner.sql` plans the same nights in SQL, in both modes, to check the Python planner. Its tests are in `collector/tests/test_sql_planner.py`.
