@@ -1,8 +1,6 @@
 name: Weekly export
 
 on:
-  schedule:
-    - cron: "47 5 * * 1"
   workflow_dispatch:
 
 permissions:
