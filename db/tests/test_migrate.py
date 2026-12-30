@@ -1,6 +1,6 @@
 """Tests for db/migrate.py.
 
-The tests that need Postgres use your local Docker database and are skipped
+The tests that need Postgres use the local Docker database and are skipped
 unless TEST_ADMIN_DATABASE_URL is set to a superuser connection string, e.g.
 
     $env:TEST_ADMIN_DATABASE_URL = "postgresql://postgres:localdev@localhost:5432/postgres"
@@ -8,7 +8,6 @@ unless TEST_ADMIN_DATABASE_URL is set to a superuser connection string, e.g.
 Each of those tests gets its own brand-new database, which is dropped afterwards.
 """
 
-import os
 import shutil
 import uuid
 from collections.abc import Iterator
@@ -18,13 +17,11 @@ from typing import Any, LiteralString
 import psycopg
 import pytest
 from psycopg import sql
-from psycopg.conninfo import conninfo_to_dict, make_conninfo
+from psycopg.conninfo import make_conninfo
 
 import migrate
+from db_fixtures import ROLE_PASSWORD
 
-ADMIN_URL = os.environ.get("TEST_ADMIN_DATABASE_URL")
-ROLE_PASSWORD = os.environ.get("TEST_ROLE_PASSWORD", "localdev")
-ROLES = ("neondb_owner", "collector", "analyst", "analysis_runner")
 REAL_MIGRATIONS = migrate.MIGRATIONS_DIR  # saved before any test swaps it out
 
 
@@ -42,32 +39,6 @@ def query(url: str, text: LiteralString, params: tuple[Any, ...] | None = None) 
 
 
 # ---- fixtures ----
-
-
-@pytest.fixture(scope="session")
-def admin_url() -> str:
-    """Superuser connection to a LOCAL Postgres, or skip the test."""
-    if ADMIN_URL is None:
-        pytest.skip("TEST_ADMIN_DATABASE_URL not set")
-    host = conninfo_to_dict(ADMIN_URL).get("host")
-    if host not in ("localhost", "127.0.0.1"):
-        pytest.fail(f"Refusing to run database tests on {host!r}: local databases only.")
-    return ADMIN_URL
-
-
-@pytest.fixture(scope="session")
-def roles(admin_url: str) -> None:
-    """Create the four roles if they're missing, as on Neon.
-
-    Your Docker database already has them; a CI database starts with none.
-    """
-    with psycopg.connect(admin_url, autocommit=True) as admin:
-        for role in ROLES:
-            if admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone():
-                continue
-            admin.execute(
-                sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(sql.Identifier(role), sql.Literal(ROLE_PASSWORD))
-            )
 
 
 @pytest.fixture
