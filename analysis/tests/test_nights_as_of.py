@@ -1,6 +1,6 @@
-"""Test for the analysis/sql/nights_as_of.sql query. They temporarily live here because the database is already set up
+"""Test for the analysis/sql/nights_as_of.sql query.
 
-Tests use `collector_url` and `analyst_url` and need the local Postgres (see conftest.py) and are skipped without it.
+Tests use `collector_url` and `analyst_url` and need the local Postgres (see db/tests/db_fixtures.py) and are skipped without it.
 """
 
 from datetime import UTC, date, datetime, timedelta
@@ -17,7 +17,7 @@ from constants import UK
 from helpers import generate_slots, slot
 from schemas import ForecastResponse
 
-SQL_PATH = Path(__file__).resolve().parents[2] / "analysis" / "sql" / "nights_as_of.sql"
+SQL_PATH = Path(__file__).resolve().parents[1] / "sql" / "nights_as_of.sql"
 NIGHTS_AS_OF = cast(LiteralString, SQL_PATH.read_text(encoding="utf-8"))
 
 

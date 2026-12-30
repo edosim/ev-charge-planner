@@ -64,11 +64,11 @@ python analysis/savings_analysis.py
 
 The script imports the planner from `backend/planner.py`, so it measures the same code the app runs. It downloads the data from the Carbon Intensity API, so it needs an internet connection.
 
-The analysis tests run with the backend tests: `cd backend && mypy && pytest`.
+The tests use the collector's packages, and the database tests also need a local Postgres (see [`collector/README.md`](../collector/README.md)): `pip install -r collector/requirements-dev.txt`, then `cd analysis && mypy && pytest`.
 
 ## Files
 
 - `savings_analysis.py` downloads the data and runs the analysis.
 - `tests/test_analysis.py` tests the date chunking, the missing-data helper, and skipping incomplete nights.
 - `sql/nights_as_of.sql` returns, for each night, the forecast as it stood at 19:00, with the actual values. It reads the collector's database, and its tests are in `collector/tests/test_nights_as_of.py`.
-- `sql/planner.sql` plans the same nights in SQL, in both modes, to check the Python planner. Its tests are in `collector/tests/test_sql_planner.py`.
+- `sql/planner.sql` plans the same nights in SQL, in both modes, to check the Python planner. Its tests are in `tests/test_sql_planner.py`.

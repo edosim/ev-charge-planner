@@ -95,7 +95,7 @@ In CI, the `collector` job runs the same tests against a Postgres 18 service con
 - `forecast.py`, `settle.py`, `health.py`, `report.py`: one module per command.
 - `neso.py`: requests to the Carbon Intensity API.
 - `common.py`, `summary.py`: retries, and the formatting of run summaries.
-- `tests/`: one test file per module, with database fixtures in `conftest.py` and shared helpers in `helpers.py`.
+- `tests/`: one test file per module, with shared helpers in `helpers.py`. `conftest.py` loads the database fixtures from `db/tests/db_fixtures.py`, which the `db` and `analysis` tests use too.
 - `../.github/workflows/collect.yml`, `settle.yml`, `health.yml`, `report.yml`, `export.yml`, `keepalive.yml`: the scheduled workflows.
 
 ## Data licence
