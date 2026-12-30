@@ -5,9 +5,11 @@ Tests that use `collector_url` and `analyst_url` need the local Postgres (see db
 
 from datetime import UTC, date, datetime, time, timedelta
 
+import pytest
+
 from constants import UK
 from helpers import HALF_HOUR, fill
-from realistic_savings import NightAsOf, group_nights, nights_as_of
+from realistic_savings import Night, NightAsOf, NightSlot, group_nights, nights_as_of, skip_reason
 
 
 def generate_nightasof(
@@ -205,3 +207,90 @@ def test_group_nights_keeps_slots_with_missing_actuals_and_final_forecasts():
 
     assert [s.actual for s in nights[0].slots] == [130] * 9 + [None] + [130] * 14
     assert [s.final_forecast for s in nights[1].slots] == [100] * 19 + [None] + [100] * 4
+
+
+def generate_night(
+    start: date = date(2026, 12, 16),
+    age: timedelta | None = timedelta(minutes=59),
+    n_slots: int = 24,
+    missing_actuals: tuple[datetime, ...] = (),
+    missing_finals: tuple[datetime, ...] = (),
+):
+    night_start = datetime.combine(start, time(19, 0), tzinfo=UK)
+    deadline = ((night_start + timedelta(days=1)).replace(hour=7)).astimezone(UTC)
+    night_start = night_start.astimezone(UTC)
+    slots = []
+    if age is None:
+        fetched_at = None
+    else:
+        fetched_at = night_start - age
+        # Slots can only exist if age is not None
+        for s in range(n_slots):
+            slot_start = night_start + HALF_HOUR * s
+            slots.append(
+                NightSlot(
+                    slot_start=slot_start,
+                    forecast=150,
+                    actual=None if slot_start in missing_actuals else 130,
+                    final_forecast=None if slot_start in missing_finals else 100,
+                )
+            )
+
+    return Night(night_start=night_start, deadline=deadline, fetched_at=fetched_at, age=age, slots=slots)
+
+
+@pytest.mark.parametrize(
+    "night, reason",
+    [
+        (generate_night(date(2026, 12, 16), n_slots=24), None),  # GMT
+        (generate_night(date(2027, 6, 16), n_slots=24), None),  # BST
+        (generate_night(date(2027, 3, 27), n_slots=22), None),
+        (
+            generate_night(date(2027, 3, 27), n_slots=21),
+            "Not enough slots are present on 27/03/2027. Expected 22, got 21.",
+        ),
+        (generate_night(date(2026, 10, 24), n_slots=26), None),
+        (
+            generate_night(date(2026, 10, 24), n_slots=25),
+            "Not enough slots are present on 24/10/2026. Expected 26, got 25.",
+        ),
+    ],
+)
+def test_skip_reason_handles_different_n_slots_needed(night, reason):
+    assert skip_reason(night) == reason
+
+
+NIGHT_STRING = "16/12/2026"
+
+
+@pytest.mark.parametrize(
+    "night, reason",
+    [
+        (generate_night(age=None), f"There was no snapshot before 19:00 on {NIGHT_STRING}."),
+        (
+            generate_night(n_slots=0, age=timedelta(hours=1)),
+            f"No usable forecast on {NIGHT_STRING}: the last snapshot was 1 h 00 min old.",
+        ),
+        (generate_night(n_slots=0), f"No usable forecast on {NIGHT_STRING}: the last snapshot was 59 min old."),
+        (generate_night(n_slots=23), f"Not enough slots are present on {NIGHT_STRING}. Expected 24, got 23."),
+        (
+            generate_night(missing_actuals=(datetime(2026, 12, 17, 1, 0, tzinfo=UTC),)),
+            f"Some slots had no actual values on {NIGHT_STRING}.",
+        ),
+        (
+            generate_night(missing_finals=(datetime(2026, 12, 16, 23, 0, tzinfo=UTC),)),
+            f"Some slots had no final forecast values on {NIGHT_STRING}.",
+        ),
+    ],
+)
+def test_skip_reason_skips_bad_nights(night, reason):
+    assert skip_reason(night) == reason
+
+
+def test_skip_reason_checks_missing_slots_before_missing_actuals_or_final_forecasts():
+    first = generate_night(n_slots=5, missing_actuals=(datetime(2026, 12, 16, 20, 0, tzinfo=UTC),))
+    second = generate_night(n_slots=5, missing_finals=(datetime(2026, 12, 16, 20, 0, tzinfo=UTC),))
+    reason = f"Not enough slots are present on {NIGHT_STRING}. Expected 24, got 5."
+
+    assert skip_reason(first) == reason
+    assert skip_reason(second) == reason
