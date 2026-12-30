@@ -18,7 +18,7 @@ def slot(start: datetime, forecast: int | None, actual: int | None = None) -> di
     return {
         "from": f"{start:%Y-%m-%dT%H:%MZ}",
         "to": f"{end:%Y-%m-%dT%H:%MZ}",
-        "intensity": {"forecast": forecast, "actual": actual, "index": "moderate"},
+        "intensity": {"forecast": forecast, "actual": actual, "index": None},
     }
 
 
