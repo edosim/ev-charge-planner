@@ -120,6 +120,36 @@ jobs:
       - run: mypy
       - run: pytest -v
 
+  analysis:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: analysis
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: collector/requirements*.txt
+      - run: pip install -r ../collector/requirements-dev.txt
+      - run: mypy
+      - run: pytest -v
+
   changes:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -141,7 +171,7 @@ jobs:
           fi
 
   deploy:
-    needs: [lint, backend, frontend, docker, db, collector, changes]
+    needs: [lint, backend, frontend, docker, db, collector, analysis, changes]
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15

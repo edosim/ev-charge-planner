@@ -1,4 +1,7 @@
-"""Tests for analysis/sql/planner.sql"""
+"""Tests for analysis/sql/planner.sql
+
+Tests use `collector_url` and `analyst_url` and need the local Postgres (see db/tests/db_fixtures.py) and are skipped without it.
+"""
 
 import itertools
 import random
@@ -19,7 +22,7 @@ from helpers import HALF_HOUR, generate_slots, slot
 from planner import plan_charge
 from schemas import ChargeRequest, ForecastResponse
 
-SQL_DIR = Path(__file__).resolve().parents[2] / "analysis" / "sql"
+SQL_DIR = Path(__file__).resolve().parents[1] / "sql"
 PLANNER = cast(LiteralString, (SQL_DIR / "planner.sql").read_text(encoding="utf-8"))
 
 
