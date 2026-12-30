@@ -14,7 +14,7 @@ The collector stores each forecast as it is published. Collection started on 15 
 
 | Command | When (UTC) | What it does | Database role |
 | --- | --- | --- | --- |
-| `forecast` | Every 30 min, at :07 and :37 | Fetches the 48-hour forecast (`/intensity/{now}/fw48h`) and stores it as one snapshot | `collector` |
+| `forecast` | Every 30 min, at :22 and :52 | Fetches the 48-hour forecast (`/intensity/{now}/fw48h`) and stores it as one snapshot | `collector` |
 | `settle` | Daily at 03:17 | Fetches the last 7 days (`/intensity/{from}/{to}`) and stores actual values and final forecasts that are new or revised | `collector` |
 | `health` | Daily at 04:47 | Checks that snapshots and actuals are up to date, and fails if they aren't | `analyst` (read-only) |
 | `report` | Mondays at 05:17 | Summarises the last full week: snapshots, the actuals of the week before, and storage | `analyst` (read-only) |
@@ -28,7 +28,7 @@ Every run writes a summary to its page on GitHub.
 ## How it works
 
 
-1. **Triggering.** cron-job.org calls GitHub's API to start each workflow on time. GitHub's own `schedule` stays in each workflow as a backup, but isn't relied on: in the first 24 hours it started only one run.
+1. **Triggering.** cron-job.org calls GitHub's API to start each workflow on time. `health` and `keepalive` also keep GitHub's own `schedule` as a backup, so a check still runs if cron-job.org stops. The other workflows don't use it, because it isn't reliable. In the first two weeks, it started between 2 and 5 of the 48 daily `forecast` runs, at random times.
 2. **`forecast`.** The response is fetched as raw JSON, with up to 3 attempts on network errors, 429 and 5xx. It is then validated with the app's own `ForecastResponse` model, so the data passes the same checks as in the live app. One transaction stores the snapshot, the raw body and one row per half-hour. The raw body is stored even if the response fails validation.
 3. **`settle`.** The response may have gaps, which are reported as missing, but repeated or overlapping half-hours are rejected. One statement (a data-modifying CTE) turns the slots into rows with `unnest`, labels each one new, revised or unchanged against the latest stored version, and inserts only the new and revised ones. Revisions are added as new rows, never overwritten.
 4. **`health`.** One SQL query, built from CTEs, a `lag` window function, `FILTER` and a `generate_series` anti-join, checks how up to date the data is. The run fails if, in the last 24 hours, there are fewer than 44 of 48 snapshots, a gap over 75 minutes or an unusable response; if the latest snapshot is over 75 minutes old or reaches less than 42 hours ahead; or if the newest actual is over 30 hours old.
