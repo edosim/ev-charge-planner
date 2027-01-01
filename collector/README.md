@@ -4,7 +4,7 @@ Saves every version of the Carbon Intensity API's national forecast into Postgre
 
 ## Why
 
-The API doesn't keep old forecasts. Every half-hour it replaces each slot's forecast with a newer one, so the "historical forecast" is the last version, issued minutes before the slot starts. The [savings analysis](../analysis/README.md) plans with that version, which makes its result optimistic.
+The API doesn't keep old forecasts. Each update overwrites the previous one, so the "historical forecast" is the last version issued for each half-hour. The [savings analysis](../analysis/README.md) plans with that version, which makes its result optimistic.
 
 The collector stores each forecast as it is published. Collection started on 15 December 2026.
 
@@ -19,9 +19,11 @@ The collector stores each forecast as it is published. Collection started on 15 
 | `health` | Daily at 04:47 | Checks that snapshots and actuals are up to date, and fails if they aren't | `analyst` (read-only) |
 | `report` | Mondays at 05:17 | Summarises the last full week: snapshots, the actuals of the week before, and storage | `analyst` (read-only) |
 
+`forecast` runs at :22 and :52 because NESO's updates arrive between about 7 and 22 minutes after each half-hour starts.
+
 A fifth workflow, `export.yml`, runs on Mondays at 05:47. It makes a full `pg_dump` as `analyst`, checks that it restores, and uploads it to the [data-export release](https://github.com/edosim/ev-charge-planner/releases/tag/data-export). [`db/README.md`](../db/README.md#restoring-a-backup) explains how to restore one.
 
-A sixth workflow, `keepalive.yml`, runs every Monday and re-enables all six workflows, because GitHub switches off scheduled workflows after 60 days without repository activity.
+A sixth workflow, `keepalive.yml`, runs on Mondays at 06:27 and re-enables all six, because GitHub switches off workflows that have a `schedule` after 60 days without repository activity.
 
 Every run writes a summary to its page on GitHub.
 
@@ -51,7 +53,7 @@ The schema, migrations and roles are described in [`db/README.md`](../db/README.
 
 - **Same validation as the app.** Forecast responses go through the backend's Pydantic models. A response they reject is kept only in `forecast_raw`, and the run fails, so nothing is lost and nothing unusual is handled silently.
 - **Raw and clean layers.** The raw body keeps fields that aren't modelled yet, so the clean tables can be rebuilt.
-- **Missing forecasts.** Every slot that has a forecast is stored, and a missing row means "no forecast". The analysis applies the app's "stop at the first gap" rule instead, so no valid slot is thrown away.
+- **Missing forecasts.** The collector stores every half-hour that has a forecast, so a missing row means "no forecast". The app stops at the first gap, and the analysis skips a night with any half-hour missing.
 - **Idempotency.** `UNIQUE (runner, fetched_at)` with `ON CONFLICT DO NOTHING` stops a retry from storing a snapshot twice. `IS DISTINCT FROM` makes a repeated `settle` add nothing.
 - **Least privilege.** `collector` can only read and insert. `health`, `report` and the export connect as the read-only `analyst`. The collection workflows' GitHub tokens can only read the code, and keepalive's can only re-enable workflows. The export's can write to the repository, which uploading to a release needs, so that workflow doesn't check out or run any of the repository's code. The cron-job.org token can only manage workflow runs on this repository.
 - **UTC everywhere.** Times are stored as `timestamptz` and converted to UK time only in queries.
