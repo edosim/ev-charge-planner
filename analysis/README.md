@@ -66,9 +66,22 @@ The script imports the planner from `backend/planner.py`, so it measures the sam
 
 The tests use the collector's packages, and the database tests also need a local Postgres (see [`collector/README.md`](../collector/README.md)): `pip install -r collector/requirements-dev.txt`, then `cd analysis && mypy && pytest`.
 
+### With the forecast at 19:00
+
+`realistic_savings.py` plans with the forecasts saved by the [collector](../collector/README.md), so it needs its database. To use the published data, [restore a backup](../db/README.md#restoring-a-backup) into a local Postgres. From the top-level folder:
+
+```bash
+pip install -r collector/requirements.txt
+python analysis/realistic_savings.py
+```
+
+Set `DATABASE_URL` to the database's connection string first. The script only reads, so the `analyst` role is enough. The first and last night are set at the bottom of the file. Nights that ended less than 8 days ago are left out, because their actual values can still change.
+
 ## Files
 
 - `savings_analysis.py` downloads the data and runs the analysis.
 - `tests/test_analysis.py` tests the date chunking, the missing-data helper, and skipping incomplete nights.
-- `sql/nights_as_of.sql` returns, for each night, the forecast as it stood at 19:00, with the actual values. It reads the collector's database, and its tests are in `collector/tests/test_nights_as_of.py`.
+- `sql/nights_as_of.sql` returns, for each night, the forecast as it stood at 19:00, with the actual values. It reads the collector's database, and its tests are in `tests/test_nights_as_of.py`.
 - `sql/planner.sql` plans the same nights in SQL, in both modes, to check the Python planner. Its tests are in `tests/test_sql_planner.py`.
+- `realistic_savings.py` reads the saved forecasts and compares planning with the forecast at 19:00, the final forecast and the actual values.
+- `tests/test_realistic_savings.py` tests grouping and skipping nights, the emissions of each plan, and the printed results.
