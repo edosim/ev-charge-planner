@@ -1,7 +1,6 @@
 # Carbon savings analysis: how much CO₂ would EV Charge Planner have saved?
 
-
-Between 01/10/2025 and 01/10/2026, scheduling a 28 kWh charge at 7 kW between 19:00 and 07:00 (UK time) in both modes would have cut emissions by 22%: ~0.9 kg CO₂ per charge, or ~320 kg over the year.
+Between 01/10/2025 and 01/10/2026, scheduling a 28 kWh charge at 7 kW between 19:00 and 07:00 (UK time) would have cut emissions by 22% in both modes, planning with finalised forecasts: ~0.9 kg CO₂ per charge, or ~320 kg over the year.
 
 ## Question
 
@@ -42,12 +41,12 @@ The plans were made with the app's `plan_charge` function using the forecast int
 
 Smart charging cut emissions by slightly less than a quarter.
 
-Surprisingly, continuous charging saved slightly more than discrete charging by 20 gCO₂. This is due to the difference between the forecast and the actual carbon intensity, as well as the fact that usually the least carbon intense half-hours are clustered at night when the energy demand deacreases.
+Surprisingly, continuous charging saved slightly more than discrete charging by 20 gCO₂ per charge. This is due to the difference between the forecast and the actual carbon intensity, as well as the fact that usually the least carbon intense half-hours are clustered at night when the energy demand decreases.
 
 ## Limitations
 
 - **Average and marginal emissions:** the Carbon Intensity API reports the predicted average carbon intensity of the grid. However, a more relevant quantity would be the marginal carbon intensity which describes where extra energy to match demand would come from.
-- **Historical forecasts are final values:** the API does not keep forecast history. As each slot's forecast is updated, the earlier version is overwritten ([source](https://github.com/nmpowell/carbon-intensity-forecast-tracking)). The historical forecast is thus the latest version and likely more accurate than the one available at 19:00. The [forecast collector](../collector/README.md) now saves each version to measure this.
+- **Historical forecasts are final values:** the API does not keep forecast history. As each slot's forecast is updated, the earlier version is overwritten ([source](https://github.com/nmpowell/carbon-intensity-forecast-tracking)). The historical forecast is thus the latest version and likely more accurate than the one available at 19:00. The [forecast collector](../collector/README.md) now saves each version, and `realistic_savings.py` uses them to measure this.
 - **National carbon intensity:** the study uses the national average, but local intensity varies.
 - **Forecast error:** plans use forecasts, so some savings are lost when forecasts are wrong (actual emissions were 9% and 14% higher for the continuous and discrete modes, respectively).
 - **Simplified charging:** constant power across all slots, no battery losses, same plug-in time every day. Nights with a missing forecast or actual value are skipped and listed when the script runs (the tested period had no skipped nights).
@@ -75,7 +74,7 @@ pip install -r collector/requirements.txt
 python analysis/realistic_savings.py
 ```
 
-Set `DATABASE_URL` to the database's connection string first. The script only reads, so the `analyst` role is enough. The first and last night are set at the bottom of the file. Nights that ended less than 8 days ago are left out, because their actual values can still change.
+Set `DATABASE_URL` to the database's connection string first. The script only reads, so the `analyst` role is enough. For a restored backup, connect as the user you restored it with. The first and last night are set at the bottom of the file. Nights that ended less than 8 days ago are left out, because their actual values can still change.
 
 ## Files
 

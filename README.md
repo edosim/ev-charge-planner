@@ -21,7 +21,7 @@ EV Charge Planner is a live app for planning carbon-aware charging times for ele
 
 Between 01/10/2025 and 01/10/2026, EV Charge Planner would have reduced emissions by an estimated 22%, planning with finalised forecasts. Check out the analysis, including its limitations [here](analysis/README.md).
 
-The current analysis plans with the final version of each forecast, because the Carbon Intensity API doesn't keep older ones, so the saving is likely overstated. To measure it with the forecast as it stood at plug-in time, a [forecast collector](collector/README.md) has been saving every forecast version since 15 December 2026.
+The current analysis plans with the final version of each forecast, because the Carbon Intensity API doesn't keep older ones, so the saving is likely overstated. To measure it with the forecast as it stood at plug-in time, a [forecast collector](collector/README.md) has been saving every forecast version since 15 December 2026. `analysis/realistic_savings.py` plans with the saved forecasts. Its first result will follow once there are enough nights.
 
 ## Forecast collection
 
@@ -72,7 +72,7 @@ The detailed description of each is in [docs/design-decisions.md](docs/design-de
 ev-charge-planner/
 ├── backend/        # FastAPI app (api.py), planner, schemas and pytest tests
 ├── frontend/       # React + TypeScript page and Vitest tests
-├── analysis/       # Savings analysis and tests
+├── analysis/       # Savings analyses, SQL queries and tests
 ├── collector/      # Forecast collector (forecast, settle, health, report) and tests
 ├── db/             # SQL migrations, migration runner and tests
 ├── deploy/         # Artifact Registry clean-up policy
@@ -137,11 +137,11 @@ npm run lint
 npm run test
 ```
 
-### Collector and database
+### Collector, database and analysis
 
 ```bash
-cd collector    # or: cd db
-pip install -r requirements-dev.txt
+pip install -r collector/requirements-dev.txt
+cd collector    # or: cd db, cd analysis
 mypy
 pytest
 ```
@@ -159,3 +159,7 @@ GitHub Actions runs these on pushes to `main` and on pull requests, with Postgre
 ## Forecast data
 
 Carbon intensity forecasts from the [Carbon Intensity API](https://carbonintensity.org.uk/) by the National Energy System Operator (NESO), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Charging plans, emissions data and the collected forecast snapshots are derived from this data.
+
+## Licence
+
+The code is available under the [MIT license](LICENSE).
