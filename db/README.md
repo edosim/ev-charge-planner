@@ -24,8 +24,8 @@ Schema, roles and migrations for the [forecast collector](../collector/README.md
 | --- | --- | --- |
 | `neondb_owner` | `migrate.py` | Own and create tables and views |
 | `collector` | `collect.py forecast` and `settle` | Read and insert; never update or delete |
-| `analyst` | `collect.py health` and `report`, the weekly export, ad-hoc queries | Read everything |
-| `analysis_runner` | The planned realistic-savings analysis | Read everything |
+| `analyst` | `collect.py health` and `report`, the weekly export, `realistic_savings.py`, ad-hoc queries | Read everything |
+| `analysis_runner` | Saving analysis results (planned) | Read everything |
 
 ## Applying migrations
 

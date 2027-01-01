@@ -11,11 +11,8 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-import forecast
-import settle
 from constants import UK
-from helpers import generate_slots, slot
-from schemas import ForecastResponse
+from helpers import fill
 
 SQL_PATH = Path(__file__).resolve().parents[1] / "sql" / "nights_as_of.sql"
 NIGHTS_AS_OF = cast(LiteralString, SQL_PATH.read_text(encoding="utf-8"))
@@ -25,20 +22,6 @@ def nights_as_of(url, start, end):
     """Run the query for the nights from `start` to `end`. One dictionary per row."""
     with psycopg.connect(url) as conn, conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(NIGHTS_AS_OF, {"start": start, "end": end}).fetchall()
-
-
-def fill(collector_url, fetched_at, settled_until, slot_count=96, forecast_value=150, actual_value=130):
-    """Store one snapshot at `fetched_at` with `slot_count` slots,
-    and actuals for the 7 days up to `settled_until`.
-    """
-    with psycopg.connect(collector_url, autocommit=True) as conn:
-        start = fetched_at.replace(minute=0 if fetched_at.minute < 30 else 30, second=0, microsecond=0)
-        body = {"data": generate_slots(start, [forecast_value] * slot_count)}
-        slots = ForecastResponse.model_validate(body).data
-        forecast.store_snapshot(conn, fetched_at, body, slots, runner="test", triggered_by="manual")
-        half_hours = sorted(settled_until - timedelta(minutes=30 * i) for i in range(7 * 48))
-        settled = [ForecastResponse.model_validate({"data": [slot(t, 100, actual_value)]}).data[0] for t in half_hours]
-        settle.store_settled(conn, settled_until, settled)
 
 
 def test_one_normal_night_and_one_with_missing_actuals(collector_url, analyst_url):
@@ -152,7 +135,7 @@ def test_empty_snapshot_gives_one_row(collector_url, analyst_url):
         assert rows[0][col] is None
 
 
-def test_no_snapshot_gives_one_row(collector_url, analyst_url):
+def test_no_snapshot_gives_one_row(analyst_url):
 
     rows = nights_as_of(analyst_url, date(2026, 12, 16), date(2026, 12, 16))
 
