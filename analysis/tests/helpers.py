@@ -33,7 +33,7 @@ def generate_slots(start: datetime, forecasts: int | Sequence[int | None]) -> li
 def fill(
     collector_url: str,
     fetched_at: datetime,
-    settled_until: datetime,
+    settled_until: datetime | None,
     slot_count: int = 96,
     forecast_value: int = 150,
     actual_value: int = 130,
@@ -46,6 +46,9 @@ def fill(
         body = {"data": generate_slots(start, [forecast_value] * slot_count)}
         slots = ForecastResponse.model_validate(body).data
         forecast.store_snapshot(conn, fetched_at, body, slots, runner="test", triggered_by="manual")
-        half_hours = sorted(settled_until - timedelta(minutes=30 * i) for i in range(7 * 48))
-        settled = [ForecastResponse.model_validate({"data": [slot(t, 100, actual_value)]}).data[0] for t in half_hours]
-        settle.store_settled(conn, settled_until, settled)
+        if settled_until:
+            half_hours = sorted(settled_until - timedelta(minutes=30 * i) for i in range(7 * 48))
+            settled = [
+                ForecastResponse.model_validate({"data": [slot(t, 100, actual_value)]}).data[0] for t in half_hours
+            ]
+            settle.store_settled(conn, settled_until, settled)

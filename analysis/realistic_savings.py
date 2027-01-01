@@ -9,6 +9,7 @@ values. Every plan is measured with the actual values and compared with charging
 """
 
 import itertools
+import os
 import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -182,9 +183,87 @@ def night_emissions(night: Night, mode: Literal["continuous", "discrete"]) -> Ni
     )
 
 
-# main
-# nights = group_nights(nights_as_of())
-# for night in nights:
-# skip_reason
-# night_emissions
-# aggregate emissions (total emissions, total savings, error analysis)
+def print_results(mode: str, charge_now: float, plans: dict[str, float], n_nights: int) -> None:
+    """Print one table with the emissions of each plan, and its savings against charging now."""
+    print()
+    print(f"{mode.capitalize()} mode ({n_nights} nights)")
+    print(f"{'':<16}{'Emissions':^20}{'Saved':^20}")
+    print(f"{'Plan':<16}{'kg':>10}{'kg/night':>10}{'kg':>10}{'kg/night':>10}{'%':>8}")
+    print("-" * 64)
+    print(f"{'Charge now':<16}{charge_now:>10.1f}{charge_now / n_nights:>10.2f}")
+    for name, total in plans.items():
+        saved = charge_now - total
+        print(
+            f"{name:<16}{total:>10.1f}{total / n_nights:>10.2f}"
+            f"{saved:>10.1f}{saved / n_nights:>10.2f}{saved / charge_now:>8.1%}"
+        )
+
+
+def main(start: str, end: str, now: datetime | None = None) -> None:
+    """Print the savings of each plan for the nights from `start` to `end` ('YYYY-MM-DD', both included).
+
+    Nights that ended less than 8 days before `now` are left out, because their actual values can still change.
+    Nights with missing data are skipped and listed. Needs DATABASE_URL, with the read-only `analyst` role.
+    """
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        print("Analysis failed. Set DATABASE_URL to the database analyst connection string.")
+        return None
+    if now is None:
+        now = datetime.now(UTC)
+
+    start_date = datetime.strptime(start, "%Y-%m-%d").date()
+    end_date = datetime.strptime(end, "%Y-%m-%d").date()
+    all_nights = group_nights(nights_as_of(database_url, start_date, end_date))
+
+    # Only use nights that ended more than 7 days ago: until then, settle can still change their actual values
+    cutoff_date = now.date() - timedelta(days=8)
+    nights = [n for n in all_nights if n.deadline.date() <= cutoff_date]
+    if not nights:
+        print("No nights to analyse: they all ended less than 8 days ago.")
+        return None
+
+    nights_usable: list[Night] = []
+    skip_reasons: list[str] = []
+    for night in nights:
+        reason = skip_reason(night)
+        if reason is None:
+            nights_usable.append(night)
+        else:
+            skip_reasons.append(reason)
+
+    print("Carbon saved by planning with the forecast at 19:00, compared with charging from 19:00")
+    print(f"Charge:    {CHARGE_NEEDED_KWH} kWh at {CHARGE_RATE_KW} kW, done by 07:00 (UK time)")
+    print(f"Nights:    {nights[0].night_start:%d/%m/%Y} to {nights[-1].night_start:%d/%m/%Y}")
+    print(f"Used:      {len(nights_usable)} of {len(nights)}")
+    if len(all_nights) > len(nights):
+        print(f"Left out:  {len(all_nights) - len(nights)} newer nights, because their actual values can still change")
+    if skip_reasons:
+        print("\nSkipped:")
+        for reason in skip_reasons:
+            print(f"  - {reason}")
+    if not nights_usable:
+        print("\nEvery night was skipped.")
+        return None
+
+    days_counted = len(nights_usable)
+
+    for mode in ("discrete", "continuous"):
+        emissions = [night_emissions(n, mode) for n in nights_usable]
+
+        # Total emissions
+        total_charge_now = sum([e.charge_now for e in emissions])
+        total_realistic = sum([e.realistic for e in emissions])
+        total_final_forecast = sum([e.final_forecast for e in emissions])
+        total_perfect = sum([e.perfect for e in emissions])
+
+        plans = {
+            "Realistic": total_realistic,
+            "Final forecast": total_final_forecast,
+            "Perfect": total_perfect,
+        }
+        print_results(mode, total_charge_now, plans, days_counted)
+
+
+if __name__ == "__main__":
+    main("2026-12-15", "2026-12-31")

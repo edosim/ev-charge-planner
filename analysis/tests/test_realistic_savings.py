@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
 
+import realistic_savings
 from constants import UK
 from helpers import HALF_HOUR, fill, generate_slots
 from realistic_savings import (
@@ -16,8 +17,10 @@ from realistic_savings import (
     NightAsOf,
     NightSlot,
     group_nights,
+    main,
     night_emissions,
     nights_as_of,
+    print_results,
     skip_reason,
     slots_from,
 )
@@ -420,3 +423,124 @@ def test_night_emissions_gives_correct_emissions_in_continuous_mode_with_random_
     assert night_emission.realistic == pytest.approx(realistic_emissions)
     assert night_emission.final_forecast == pytest.approx(final_forecast_emissions)
     assert night_emission.perfect == pytest.approx(actual_emissions)
+
+
+NOW = datetime(2027, 1, 1, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def run_main(monkeypatch, capsys):
+    """Run main on made-up nights, without a database, and return the lines it prints."""
+
+    def run(nights):
+        monkeypatch.setenv("DATABASE_URL", "not used")
+        monkeypatch.setattr(realistic_savings, "nights_as_of", lambda url, start, end: [])
+        monkeypatch.setattr(realistic_savings, "group_nights", lambda rows: nights)
+        main("2026-12-16", "2026-12-31", now=NOW)
+        return capsys.readouterr().out.splitlines()
+
+    return run
+
+
+def test_main_calculates_totals_and_savings(run_main):
+    first = generate_night(
+        date(2026, 12, 16),
+        actuals=[200] * 8 + [150] * 8 + [50] * 8,
+        # discrete picks the eight 40s: 4 at 150 and 4 at 50. continuous picks the 8 at 150
+        forecasts=[90] * 8 + [40, 60] * 8,
+        # both modes pick the eight 10s: 2 at 150 and 6 at 50
+        final_forecasts=[90] * 14 + [10] * 8 + [90] * 2,
+    )
+    # every plan emits the same: 28 kWh at 300 is 8.4 kg
+    second = generate_night(date(2026, 12, 17), actuals=[300] * 24)
+
+    lines = run_main([first, second])
+
+    assert lines[lines.index("Discrete mode (2 nights)") + 4 :][:4] == [
+        "Charge now            14.0      7.00",
+        "Realistic             11.2      5.60       2.8      1.40   20.0%",
+        "Final forecast        10.5      5.25       3.5      1.75   25.0%",
+        "Perfect                9.8      4.90       4.2      2.10   30.0%",
+    ]
+    assert lines[lines.index("Continuous mode (2 nights)") + 4 :] == [
+        "Charge now            14.0      7.00",
+        "Realistic             12.6      6.30       1.4      0.70   10.0%",
+        "Final forecast        10.5      5.25       3.5      1.75   25.0%",
+        "Perfect                9.8      4.90       4.2      2.10   30.0%",
+    ]
+
+
+def test_main_with_the_database(monkeypatch, collector_url, analyst_url, capsys):
+    """One usable night, one without a snapshot, one without actuals and one that is too recent."""
+    monkeypatch.setenv("DATABASE_URL", analyst_url)
+    fill(
+        collector_url,
+        datetime(2026, 12, 21, 18, 37, tzinfo=UK),
+        settled_until=datetime(2026, 12, 22, 6, 30, tzinfo=UK),
+    )
+    # skip 22 Dec
+    for day in (23, 24):
+        fill(collector_url, datetime(2026, 12, day, 18, 37, tzinfo=UK), settled_until=None)
+
+    main("2026-12-21", "2026-12-24", now=NOW)
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:9] == [
+        "Carbon saved by planning with the forecast at 19:00, compared with charging from 19:00",
+        "Charge:    28 kWh at 7 kW, done by 07:00 (UK time)",
+        "Nights:    21/12/2026 to 23/12/2026",
+        "Used:      1 of 3",
+        "Left out:  1 newer nights, because their actual values can still change",
+        "",
+        "Skipped:",
+        "  - No usable forecast on 22/12/2026: the last snapshot was 24 h 23 min old.",
+        "  - Some slots had no actual values on 23/12/2026.",
+    ]
+    assert "Discrete mode (1 nights)" in lines
+    assert "Continuous mode (1 nights)" in lines
+
+
+def test_main_uses_nights_that_ended_at_least_8_days_ago(run_main):
+    last_used = generate_night(date(2026, 12, 23))  # ends on 24 December, 8 days before NOW
+    too_recent = generate_night(date(2026, 12, 24))
+
+    lines = run_main([last_used, too_recent])
+
+    assert "Nights:    23/12/2026 to 23/12/2026" in lines
+    assert "Used:      1 of 1" in lines
+    assert "Left out:  1 newer nights, because their actual values can still change" in lines
+
+
+def test_main_with_only_recent_nights(run_main):
+    lines = run_main([generate_night(date(2026, 12, 24))])
+    assert lines == ["No nights to analyse: they all ended less than 8 days ago."]
+
+
+def test_main_with_every_night_skipped(run_main):
+    lines = run_main([generate_night(date(2026, 12, 16), age=None)])
+
+    assert "Used:      0 of 1" in lines
+    assert lines[-1] == "Every night was skipped."
+
+
+def test_main_does_not_mention_skipped_or_left_out_nights_when_there_are_none(run_main):
+    lines = run_main([generate_night(date(2026, 12, 16))])
+
+    assert "Used:      1 of 1" in lines
+    assert not [line for line in lines if line.startswith(("Left out", "Skipped"))]
+
+
+def test_main_without_database_url(monkeypatch, capsys):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    main("2026-12-16", "2026-12-31", now=NOW)
+
+    expected = "Analysis failed. Set DATABASE_URL to the database analyst connection string.\n"
+    assert capsys.readouterr().out == expected
+
+
+def test_print_results_shows_a_negative_saving(capsys):
+    print_results("discrete", charge_now=10.0, plans={"Realistic": 11.0}, n_nights=2)
+
+    last_line = capsys.readouterr().out.splitlines()[-1]
+    assert last_line == "Realistic             11.0      5.50      -1.0     -0.50  -10.0%"
